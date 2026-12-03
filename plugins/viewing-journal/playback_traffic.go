@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"net/http"
+	"sort"
 	"sync"
 	"time"
 
@@ -23,44 +24,31 @@ type accountTraffic struct {
 	hasWeek   bool
 }
 
-type trafficSession struct {
-	user, name       string
-	startDue, endDue time.Time
-	expires          time.Time
-	baseline         *accountTraffic
-	pendingChange    float64
-	blockedBy        string
-	lastOutcome      string
+type trafficGroup struct {
+	name                      string
+	active                    map[string]time.Time
+	ended                     map[string]viewingRow
+	startDue, endDue, expires time.Time
+	baseline                  *accountTraffic
+	revision                  uint64
+	pendingChange             float64
+	blockedBy, lastOutcome    string
 }
 
 type playbackTraffic struct {
-	mu       sync.Mutex
-	config   nextEmbyConfig
-	sessions map[string]*trafficSession
-	wake     chan struct{}
-	report   func(id, status string)
+	mu     sync.Mutex
+	config nextEmbyConfig
+	groups map[string]*trafficGroup
+	wake   chan struct{}
+	report func(id, status string)
+	save   func(map[string]float64, string)
 }
 
 type trafficSample struct {
-	id  string
-	end bool
-}
-
-// Caller holds the mutex. Samples from a different server or login must
-// never be combined with a new configuration.
-func (traffic *playbackTraffic) setConfig(config nextEmbyConfig) {
-	if traffic.config != config {
-		for id, session := range traffic.sessions {
-			if session.blockedBy == "" {
-				session.blockedBy = "interrupted"
-				session.baseline = nil
-				if !session.endDue.IsZero() {
-					traffic.reportStatus(id, session.blockedBy)
-				}
-			}
-		}
-		traffic.config = config
-	}
+	user     string
+	group    *trafficGroup
+	revision uint64
+	end      bool
 }
 
 func (traffic *playbackTraffic) reportStatus(id, status string) {
@@ -69,19 +57,51 @@ func (traffic *playbackTraffic) reportStatus(id, status string) {
 	}
 }
 
-func (traffic *playbackTraffic) prune(now time.Time) {
-	for id, session := range traffic.sessions {
-		if now.Before(session.expires) {
-			continue
+// A group uses one baseline for this account, including episodes that start
+// while the previous one is settling. Invalidate the whole baseline if any
+// part of the account increment cannot safely be shared.
+func (traffic *playbackTraffic) block(group *trafficGroup, status string) {
+	if group.blockedBy == "" {
+		group.blockedBy = status
+		group.baseline = nil
+	}
+	for id := range group.ended {
+		traffic.reportStatus(id, group.blockedBy)
+	}
+	clear(group.ended)
+}
+
+func (traffic *playbackTraffic) setConfig(config nextEmbyConfig) {
+	if traffic.config == config {
+		return
+	}
+	for _, group := range traffic.groups {
+		traffic.block(group, "interrupted")
+	}
+	traffic.config = config
+}
+
+func (traffic *playbackTraffic) prune(now time.Time, arrivingID string) {
+	for user, group := range traffic.groups {
+		for id, updated := range group.active {
+			if id != arrivingID && now.Sub(updated) > staleAfter {
+				delete(group.active, id)
+				traffic.block(group, "stop_timeout")
+				if len(group.active) == 0 {
+					group.expires = updated.Add(staleAfter + trafficEndWindow)
+				}
+			}
 		}
-		if session.blockedBy == "" && !session.endDue.IsZero() {
-			status := session.lastOutcome
+		if !now.Before(group.expires) {
+			status := group.lastOutcome
 			if status == "" {
 				status = "stats_unavailable"
 			}
-			traffic.reportStatus(id, status)
+			traffic.block(group, status)
 		}
-		delete(traffic.sessions, id)
+		if len(group.active) == 0 && group.blockedBy != "" && !now.Before(group.expires) {
+			delete(traffic.groups, user)
+		}
 	}
 }
 
@@ -89,78 +109,76 @@ func (traffic *playbackTraffic) record(config nextEmbyConfig, event string, row 
 	traffic.mu.Lock()
 	defer traffic.mu.Unlock()
 	traffic.setConfig(config)
-	traffic.prune(now)
-	session := traffic.sessions[row.ID]
+	traffic.prune(now, row.ID)
+	if traffic.groups == nil {
+		traffic.groups = make(map[string]*trafficGroup)
+	}
+	group := traffic.groups[row.UserID]
+	if group == nil {
+		group = &trafficGroup{
+			name: row.UserName, startDue: row.StartedAt.Add(trafficStartWindow), expires: now.Add(trafficMaxAge),
+			active: make(map[string]time.Time), ended: make(map[string]viewingRow),
+		}
+		traffic.groups[row.UserID] = group
+		if event != "playback.started" {
+			group.blockedBy = "no_baseline"
+		}
+	}
+	if !config.hasAdmin() {
+		traffic.block(group, "admin_required")
+	}
+	if row.UserName != "" && row.UserName != group.name {
+		if group.name != "" {
+			traffic.block(group, "account_changed")
+		}
+		group.name = row.UserName
+	}
+	if group.name != "" {
+		for user, other := range traffic.groups {
+			if user != row.UserID && other.name == group.name {
+				traffic.block(other, "overlap")
+				traffic.block(group, "overlap")
+			}
+		}
+	}
 	switch event {
 	case "playback.started":
-		session = &trafficSession{
-			user: row.UserID, name: row.UserName, startDue: row.StartedAt.Add(trafficStartWindow),
-			expires: now.Add(trafficMaxAge),
-		}
-		traffic.sessions[row.ID] = session
-		if !config.hasAdmin() {
-			session.blockedBy = "admin_required"
-		}
+		group.active[row.ID] = now
+		group.endDue = time.Time{}
+		group.expires = group.startDue.Add(trafficMaxAge - trafficStartWindow)
+		group.revision++
+		group.pendingChange = 0
+		group.lastOutcome = ""
 	case "playback.stopped":
-		if session == nil {
-			session = &trafficSession{user: row.UserID, name: row.UserName}
-			traffic.sessions[row.ID] = session
+		_, known := group.active[row.ID]
+		delete(group.active, row.ID)
+		group.ended[row.ID] = row
+		switch {
+		case timedOut:
+			traffic.block(group, "stop_timeout")
+		case row.EndedAt != nil && now.Sub(*row.EndedAt) >= trafficEndWindow:
+			traffic.block(group, "late_stop")
+		case !known || group.baseline == nil:
+			traffic.block(group, "no_baseline")
+		case group.blockedBy != "":
+			traffic.block(group, group.blockedBy)
+		default:
+			traffic.reportStatus(row.ID, "pending")
 		}
-		if session.blockedBy == "" {
-			switch {
-			case timedOut:
-				session.blockedBy = "stop_timeout"
-			case !config.hasAdmin():
-				session.blockedBy = "admin_required"
-			case row.EndedAt != nil && now.Sub(*row.EndedAt) >= trafficEndWindow:
-				session.blockedBy = "late_stop"
-			case session.baseline == nil:
-				session.blockedBy = "no_baseline"
+		if len(group.active) == 0 {
+			// A failed group still owns this settlement window. A quick
+			// restart cannot safely sample a clean baseline yet.
+			group.expires = now.Add(trafficEndWindow)
+			if group.blockedBy == "" {
+				group.endDue = now.Add(trafficSettleDelay)
 			}
 		}
-		session.endDue = now.Add(trafficSettleDelay)
-		session.expires = now.Add(trafficEndWindow)
 	default:
-		if session != nil && (row.UserName == "" || row.UserName == session.name) {
-			return
+		if _, known := group.active[row.ID]; !known {
+			traffic.block(group, "no_baseline")
 		}
-		if session == nil {
-			// An earlier session without a baseline can still overlap an
-			// eligible recording on the same account.
-			session = &trafficSession{user: row.UserID, name: row.UserName, expires: now.Add(trafficMaxAge), blockedBy: "no_baseline"}
-			traffic.sessions[row.ID] = session
-		} else {
-			if session.name != "" && session.blockedBy == "" {
-				session.blockedBy = "account_changed"
-			}
-			session.name = row.UserName
-		}
-	}
-	if row.UserName != "" && session.name != row.UserName {
-		if session.blockedBy == "" {
-			session.blockedBy = "account_changed"
-		}
-		session.name = row.UserName
-	}
-	for id, other := range traffic.sessions {
-		if id != row.ID && (other.user == session.user || session.name != "" && other.name == session.name) {
-			if session.blockedBy == "" {
-				session.blockedBy = "overlap"
-			}
-			if other.blockedBy == "" {
-				other.blockedBy = "overlap"
-				if !other.endDue.IsZero() {
-					traffic.reportStatus(id, other.blockedBy)
-				}
-			}
-		}
-	}
-	if !session.endDue.IsZero() {
-		status := session.blockedBy
-		if status == "" {
-			status = "pending"
-		}
-		traffic.reportStatus(row.ID, status)
+		group.active[row.ID] = now
+		return
 	}
 	select {
 	case traffic.wake <- struct{}{}:
@@ -172,45 +190,51 @@ func (traffic *playbackTraffic) due(config nextEmbyConfig, now time.Time) []traf
 	traffic.mu.Lock()
 	defer traffic.mu.Unlock()
 	traffic.setConfig(config)
-	traffic.prune(now)
+	traffic.prune(now, "")
 	var jobs []trafficSample
-	for id, session := range traffic.sessions {
-		if session.blockedBy != "" || session.name == "" {
+	for user, group := range traffic.groups {
+		if group.blockedBy != "" || group.name == "" {
 			continue
 		}
-		if session.baseline == nil && now.Before(session.startDue) {
-			jobs = append(jobs, trafficSample{id: id})
-		} else if !session.endDue.IsZero() && !now.Before(session.endDue) {
-			jobs = append(jobs, trafficSample{id: id, end: true})
+		job := trafficSample{user: user, group: group, revision: group.revision}
+		if group.baseline == nil && now.Before(group.startDue) {
+			jobs = append(jobs, job)
+		} else if !group.endDue.IsZero() && !now.Before(group.endDue) {
+			job.end = true
+			jobs = append(jobs, job)
 		}
 	}
 	return jobs
 }
 
-func (traffic *playbackTraffic) apply(config nextEmbyConfig, jobs []trafficSample, accounts map[string]any, now time.Time, save func(string, float64)) {
+func (traffic *playbackTraffic) apply(config nextEmbyConfig, jobs []trafficSample, accounts map[string]any, now time.Time) {
 	traffic.mu.Lock()
 	defer traffic.mu.Unlock()
 	if config != traffic.config {
 		return
 	}
 	for _, job := range jobs {
-		session := traffic.sessions[job.id]
-		if session == nil || session.blockedBy != "" || !now.Before(session.expires) {
+		group := traffic.groups[job.user]
+		if group == nil || group != job.group || group.blockedBy != "" || !now.Before(group.expires) {
 			continue
 		}
 		if job.end {
-			session.endDue = now.Add(trafficPoll)
-			if session.expires.Sub(now) < trafficEndWindow-15*time.Second {
-				session.endDue = now.Add(3 * trafficPoll)
+			if group.revision != job.revision || group.endDue.IsZero() || now.Before(group.endDue) {
+				continue
 			}
+			delay := trafficPoll
+			if group.expires.Sub(now) < trafficEndWindow-15*time.Second {
+				delay *= 3
+			}
+			group.endDue = now.Add(delay)
 		}
-		fields, _ := accounts[session.name].(map[string]any)
+		fields, _ := accounts[group.name].(map[string]any)
 		day, ok := agentSafeNumber(fields["traf_1d"])
 		if !ok {
-			session.pendingChange = 0
-			session.lastOutcome = "account_unavailable"
+			group.pendingChange = 0
+			group.lastOutcome = "account_unavailable"
 			if accounts == nil {
-				session.lastOutcome = "stats_unavailable"
+				group.lastOutcome = "stats_unavailable"
 			}
 			continue
 		}
@@ -221,31 +245,85 @@ func (traffic *playbackTraffic) apply(config nextEmbyConfig, jobs []trafficSampl
 			current.hasWeek = true
 		}
 		if !job.end {
-			if session.baseline == nil && now.Before(session.startDue) {
-				session.baseline = &current
+			if group.baseline == nil && now.Before(group.startDue) {
+				group.baseline = &current
 			}
 			continue
 		}
-		change := current.day - session.baseline.day
+		change := current.day - group.baseline.day
 		if change <= 0 {
-			session.pendingChange = 0
-			session.lastOutcome = "no_increase"
+			group.pendingChange = 0
+			group.lastOutcome = "no_increase"
 			continue
 		}
-		if session.baseline.hasWeek && current.hasWeek && math.Abs(change-(current.week-session.baseline.week)) > 1 {
-			session.pendingChange = 0
-			session.lastOutcome = "totals_conflict"
+		if group.baseline.hasWeek && current.hasWeek && math.Abs(change-(current.week-group.baseline.week)) > 1 {
+			group.pendingChange = 0
+			group.lastOutcome = "totals_conflict"
 			continue
 		}
-		// A positive change can appear before the upstream update settles.
-		if change != session.pendingChange {
-			session.pendingChange = change
-			session.lastOutcome = "unsettled"
+		if change != group.pendingChange {
+			group.pendingChange = change
+			group.lastOutcome = "unsettled"
 			continue
 		}
-		save(job.id, change)
-		delete(traffic.sessions, job.id)
+		amounts := divideTraffic(group.ended, change)
+		switch {
+		case len(amounts) == 0:
+			traffic.block(group, "missing_playback_time")
+		case traffic.save != nil:
+			source := ""
+			if len(amounts) > 1 {
+				source = "account_split"
+			}
+			traffic.save(amounts, source)
+		}
+		delete(traffic.groups, job.user)
 	}
+}
+
+func divideTraffic(rows map[string]viewingRow, total float64) map[string]float64 {
+	if len(rows) == 0 {
+		return nil
+	}
+	useBitrate := true
+	ids := make([]string, 0, len(rows))
+	for id, row := range rows {
+		ids = append(ids, id)
+		useBitrate = useBitrate && row.trafficBitrate() > 0
+	}
+	amounts := make(map[string]float64, len(rows))
+	if len(ids) == 1 {
+		amounts[ids[0]] = total
+		return amounts
+	}
+	sort.Strings(ids)
+	var weightSum float64
+	largest := ids[0]
+	for _, id := range ids {
+		row := rows[id]
+		weight := row.trafficPlayedSeconds()
+		if weight <= 0 {
+			return nil
+		}
+		if useBitrate {
+			weight *= row.trafficBitrate()
+		}
+		amounts[id] = weight
+		weightSum += weight
+		if weight > amounts[largest] {
+			largest = id
+		}
+	}
+	remaining := total
+	for _, id := range ids {
+		if id == largest {
+			continue
+		}
+		amounts[id] = total * (amounts[id] / weightSum)
+		remaining -= amounts[id]
+	}
+	amounts[largest] = remaining
+	return amounts
 }
 
 func (run *journalRuntime) measurePlaybackTraffic(ctx context.Context, host *sdk.Host) {
@@ -274,7 +352,7 @@ func (run *journalRuntime) measurePlaybackTraffic(ctx context.Context, host *sdk
 		cancel()
 		current, _ := readNextEmbyConfig(host.Config())
 		if current == config {
-			run.traffic.apply(config, jobs, accounts, time.Now(), run.history.saveTrafficEstimate)
+			run.traffic.apply(config, jobs, accounts, time.Now())
 		}
 	}
 }

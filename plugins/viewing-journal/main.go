@@ -69,9 +69,9 @@ func (app *application) start(host *sdk.Host) error {
 		agentClient:    agentClient,
 		adminSession:   newAdminSession(agentClient),
 		traffic: playbackTraffic{
-			sessions: make(map[string]*trafficSession),
-			wake:     make(chan struct{}, 1),
-			report:   store.setTrafficStatus,
+			wake:   make(chan struct{}, 1),
+			report: store.setTrafficStatus,
+			save:   store.saveTrafficEstimates,
 		},
 		cancel: cancel,
 	}

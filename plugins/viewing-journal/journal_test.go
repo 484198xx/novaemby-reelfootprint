@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"math"
 	"testing"
 	"time"
 
@@ -142,5 +143,66 @@ func TestUnrecognizedEventFieldsFailIdentityValidation(t *testing.T) {
 		if _, err := readPlayback(sdk.Event{At: time.Now(), Data: json.RawMessage(value)}); err == nil {
 			t.Fatalf("accepted invalid identity payload: %s", value)
 		}
+	}
+}
+func TestTrafficPlayedDurationForAnEndedSession(t *testing.T) {
+	store, err := openJournal(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 12, 3, 4, 15, 0, 0, time.UTC)
+	event := playbackEvent{at: start, Session: playbackSession{UserID: "one", UserName: "Ada", ItemID: "episode", PlaySessionID: "s1"}}
+	row := store.apply("playback.started", event)
+	store.captureNextEmby(row.ID, nextEmbyObservation{playback: nextEmbyPlayback{BitrateMbps: 8, LimitMbps: 30}}, start)
+	paused := true
+	event.at, event.Session.IsPaused = start.Add(10*time.Second), &paused
+	store.apply("playback.paused", event)
+	paused = false
+	event.at = start.Add(40 * time.Second)
+	store.apply("playback.paused", event)
+	event.at, event.Session.IsPaused = start.Add(60*time.Second), nil
+	row = store.apply("playback.stopped", event)
+	if row.DurationSeconds != 60 || row.trafficPlayedSeconds() != 30 {
+		t.Fatalf("session seconds %d, active seconds %g", row.DurationSeconds, row.trafficPlayedSeconds())
+	}
+	store.setTrafficStatus(row.ID, "overlap")
+	row = store.rowsAt(event.at)[0]
+	if want := 30 * 1e6 / (1024 * 1024.0); row.TrafficEstimateSource != "bitrate" || math.Abs(row.TrafficEstimateMB-want) > 1e-8 {
+		t.Fatalf("fallback %#v, want bitrate %g", row, want)
+	}
+}
+
+func TestTrafficLegacyHistoryRestoresBitrateFallback(t *testing.T) {
+	dir := t.TempDir()
+	store, err := openJournal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 3, 4, 15, 0, 0, time.UTC)
+	end := at.Add(time.Minute)
+	idWithBitrate, idWithoutBitrate := "1", "2"
+	store.next = 2
+	for i, id := range []string{idWithBitrate, idWithoutBitrate} {
+		meta := &nextEmbyPlayback{LimitMbps: 64}
+		if i == 0 {
+			meta.BitrateMbps = 8
+		}
+		store.rows[id] = storedViewing{Row: viewingRow{
+			ID: id, UserID: "one", ItemID: id, StartedAt: at, EndedAt: &end, DurationSeconds: 60, TrafficStatus: "overlap", NextEmby: meta,
+		}, Session: sessionKey{User: "one", Item: id}}
+	}
+	store.dirty++
+	if err := store.save(); err != nil {
+		t.Fatal(err)
+	}
+	restarted, err := openJournal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row := restarted.rows[idWithBitrate].Row; row.TrafficEstimateSource != "bitrate" || row.TrafficEstimateMB <= 0 {
+		t.Fatalf("legacy record failed to restore bitrate estimate: %#v", row)
+	}
+	if row := restarted.rows[idWithoutBitrate].Row; row.TrafficEstimateMB != 0 || row.TrafficStatus != "overlap" {
+		t.Fatalf("legacy record without bitrate changed: %#v", row)
 	}
 }

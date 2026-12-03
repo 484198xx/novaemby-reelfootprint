@@ -338,6 +338,7 @@ func (app *application) recordTraffic(_ *sdk.Host, r *sdk.Request) *sdk.Response
 	}
 	return sdk.JSON(http.StatusOK, map[string]any{
 		"trafficStatus": entry.Row.TrafficStatus, "trafficEstimateMB": entry.Row.TrafficEstimateMB,
+		"trafficEstimateSource": entry.Row.TrafficEstimateSource,
 	})
 }
 

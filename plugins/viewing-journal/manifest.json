@@ -1,7 +1,7 @@
 {
   "id": "viewing-journal",
   "name": "观影档案",
-  "version": "0.2.14",
+  "version": "0.2.15",
   "protocol": 1,
   "minServerVersion": "0.17.7",
   "description": "查看 NovaEmby 播放时间线、实时会话和观看趋势，可连接 NextEmby 查看账号流量及管理服务。",

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -110,30 +111,32 @@ func (event playbackEvent) key() sessionKey {
 }
 
 type viewingRow struct {
-	ID                string            `json:"id"`
-	ItemID            string            `json:"itemId"`
-	SeriesID          string            `json:"seriesId,omitempty"`
-	SeriesName        string            `json:"seriesName,omitempty"`
-	SeasonNumber      *int              `json:"seasonNumber,omitempty"`
-	EpisodeNumber     *int              `json:"episodeNumber,omitempty"`
-	Title             string            `json:"title"`
-	Kind              string            `json:"kind"`
-	UserID            string            `json:"userId"`
-	UserName          string            `json:"userName"`
-	Device            string            `json:"device"`
-	Client            string            `json:"client"`
-	PlaybackCity      string            `json:"playbackCity,omitempty"`
-	NextEmby          *nextEmbyPlayback `json:"nextEmby,omitempty"`
-	StartedAt         time.Time         `json:"startedAt"`
-	UpdatedAt         time.Time         `json:"updatedAt"`
-	EndedAt           *time.Time        `json:"endedAt,omitempty"`
-	PositionTicks     int64             `json:"positionTicks"`
-	PositionReported  bool              `json:"positionReported,omitempty"`
-	RuntimeTicks      int64             `json:"runtimeTicks"`
-	DurationSeconds   int64             `json:"durationSeconds"`
-	TrafficEstimateMB float64           `json:"trafficEstimateMB,omitempty"`
-	TrafficStatus     string            `json:"trafficStatus,omitempty"`
-	State             string            `json:"state"`
+	ID                    string            `json:"id"`
+	ItemID                string            `json:"itemId"`
+	SeriesID              string            `json:"seriesId,omitempty"`
+	SeriesName            string            `json:"seriesName,omitempty"`
+	SeasonNumber          *int              `json:"seasonNumber,omitempty"`
+	EpisodeNumber         *int              `json:"episodeNumber,omitempty"`
+	Title                 string            `json:"title"`
+	Kind                  string            `json:"kind"`
+	UserID                string            `json:"userId"`
+	UserName              string            `json:"userName"`
+	Device                string            `json:"device"`
+	Client                string            `json:"client"`
+	PlaybackCity          string            `json:"playbackCity,omitempty"`
+	NextEmby              *nextEmbyPlayback `json:"nextEmby,omitempty"`
+	StartedAt             time.Time         `json:"startedAt"`
+	UpdatedAt             time.Time         `json:"updatedAt"`
+	EndedAt               *time.Time        `json:"endedAt,omitempty"`
+	PositionTicks         int64             `json:"positionTicks"`
+	PositionReported      bool              `json:"positionReported,omitempty"`
+	RuntimeTicks          int64             `json:"runtimeTicks"`
+	DurationSeconds       int64             `json:"durationSeconds"`
+	TrafficEstimateMB     float64           `json:"trafficEstimateMB,omitempty"`
+	TrafficEstimateSource string            `json:"trafficEstimateSource,omitempty"`
+	TrafficPlayedTicks    *int64            `json:"trafficPlayedTicks,omitempty"`
+	TrafficStatus         string            `json:"trafficStatus,omitempty"`
+	State                 string            `json:"state"`
 }
 
 type storedViewing struct {
@@ -234,6 +237,9 @@ func openJournal(dir string) (*journal, error) {
 			entry.Row.TrafficStatus = "interrupted"
 			store.dirty++
 		}
+		if entry.Row.estimateTrafficFromBitrate() {
+			store.dirty++
+		}
 		store.rows[row.ID] = entry
 		latest := store.rows[store.last[entry.Session]].Row
 		if latest.ID == "" || row.StartedAt.After(latest.StartedAt) || row.StartedAt.Equal(latest.StartedAt) && newerID(row.ID, latest.ID) {
@@ -285,6 +291,16 @@ func (store *journal) apply(eventName string, event playbackEvent) viewingRow {
 			return viewingRow{}
 		}
 	}
+	played := int64(0)
+	if row.ID == prior.Row.ID && row.ID != "" {
+		if row.TrafficPlayedTicks != nil {
+			played = *row.TrafficPlayedTicks
+		}
+		if prior.seen && row.State == "playing" && !(eventName == "playback.stopped" && event.TimedOut) {
+			played += int64(at.Sub(row.UpdatedAt) / (100 * time.Nanosecond))
+		}
+	}
+	row.TrafficPlayedTicks = &played
 	row.UpdatedAt = at
 	row.DurationSeconds = int64(at.Sub(row.StartedAt) / time.Second)
 	if event.ItemName != "" {
@@ -345,16 +361,29 @@ func (store *journal) apply(eventName string, event playbackEvent) viewingRow {
 	return row
 }
 
-func (store *journal) saveTrafficEstimate(id string, megabytes float64) {
+func (store *journal) saveTrafficEstimates(amounts map[string]float64, source string) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	entry, ok := store.rows[id]
-	if store.closed || !ok || entry.Row.EndedAt == nil || entry.Row.TrafficEstimateMB != 0 {
+	if store.closed || len(amounts) == 0 {
 		return
 	}
-	entry.Row.TrafficEstimateMB = megabytes
-	entry.Row.TrafficStatus = ""
-	store.rows[id] = entry
+	for id, amount := range amounts {
+		entry, ok := store.rows[id]
+		if !ok || entry.Row.EndedAt == nil || (entry.Row.TrafficEstimateMB != 0 &&
+			(entry.Row.TrafficEstimateSource != "bitrate" || entry.Row.TrafficStatus != "pending")) {
+			return
+		}
+		if !(amount > 0) || math.IsInf(amount, 0) {
+			return
+		}
+	}
+	for id, amount := range amounts {
+		entry := store.rows[id]
+		entry.Row.TrafficEstimateMB = amount
+		entry.Row.TrafficEstimateSource = source
+		entry.Row.TrafficStatus = ""
+		store.rows[id] = entry
+	}
 	store.dirty++
 }
 
@@ -362,12 +391,48 @@ func (store *journal) setTrafficStatus(id, status string) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	entry, ok := store.rows[id]
-	if store.closed || !ok || entry.Row.EndedAt == nil || entry.Row.TrafficEstimateMB > 0 || entry.Row.TrafficStatus == status {
+	if store.closed || !ok || entry.Row.EndedAt == nil ||
+		(entry.Row.TrafficEstimateMB > 0 && entry.Row.TrafficStatus != "pending") {
 		return
 	}
+	if entry.Row.TrafficStatus == status {
+		return
+	}
+	entry.Row.estimateTrafficFromBitrate()
 	entry.Row.TrafficStatus = status
+	if status != "pending" && entry.Row.TrafficEstimateMB > 0 {
+		entry.Row.TrafficStatus = ""
+	}
 	store.rows[id] = entry
 	store.dirty++
+}
+
+func (row viewingRow) trafficPlayedSeconds() float64 {
+	if row.TrafficPlayedTicks != nil {
+		return float64(*row.TrafficPlayedTicks) / 1e7
+	}
+	return float64(row.DurationSeconds)
+}
+
+func (row viewingRow) trafficBitrate() float64 {
+	if row.NextEmby != nil && row.NextEmby.BitrateMbps > 0 && row.NextEmby.BitrateMbps <= 1e6 {
+		return row.NextEmby.BitrateMbps
+	}
+	return 0
+}
+
+func (row *viewingRow) estimateTrafficFromBitrate() bool {
+	if row.EndedAt == nil || row.TrafficEstimateMB != 0 {
+		return false
+	}
+	seconds, bitrate := row.trafficPlayedSeconds(), row.trafficBitrate()
+	if seconds <= 0 || bitrate == 0 {
+		return false
+	}
+	row.TrafficEstimateMB = bitrate * seconds * 1e6 / (8 * 1024 * 1024)
+	row.TrafficEstimateSource = "bitrate"
+	row.TrafficStatus = ""
+	return true
 }
 
 func (store *journal) newRow(key sessionKey, at time.Time) viewingRow {

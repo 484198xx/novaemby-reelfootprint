@@ -180,7 +180,7 @@ function trafficAmount(megabytes) {
 }
 
 const trafficReasons = {
-  pending: "等待 NextEmby 结算",
+  pending: "等待 NextEmby 结算。连续播放时，在该账号最后一集结束后结算。",
   overlap: "同一账号同时播放，或在结算前已开始下一次播放",
   no_baseline: "没有采集到开播时的账号流量",
   stop_timeout: "播放连接超时，未收到正常退出事件",
@@ -193,10 +193,18 @@ const trafficReasons = {
   no_increase: "结算窗口内未观测到账号流量增加",
   totals_conflict: "近 24 小时与近 7 天的流量增量不一致",
   unsettled: "结算窗口内未取得连续一致的流量增量",
+  missing_playback_time: "缺少播放时长，无法分配账号流量",
 };
 
 function playbackTrafficText(record) {
-  return trafficAmount(record.trafficEstimateMB) || trafficReasons[record.trafficStatus] ||
+  const amount = trafficAmount(record.trafficEstimateMB);
+  if (amount) {
+    const source = { account_split: "按该账号流量分摊", bitrate: "按本次码率与播放时长换算" };
+    const basis = source[record.trafficEstimateSource] || "来自该账号的流量增量";
+    const pending = record.trafficStatus === "pending" ? "，待账号流量结算" : "";
+    return `约 ${amount} · ${basis}${pending}`;
+  }
+  return trafficReasons[record.trafficStatus] ||
     (record.endedAt ? "这条记录没有保存流量估算或缺失原因" : "");
 }
 

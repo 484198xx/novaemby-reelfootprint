@@ -1,252 +1,159 @@
 package main
 
 import (
-	"encoding/json"
 	"reflect"
 	"testing"
 	"time"
 )
 
-func TestPlaybackTrafficSeparatesAccountsAndPersistsSettledChanges(t *testing.T) {
-	dir := t.TempDir()
-	store, err := openJournal(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	traffic := playbackTraffic{sessions: make(map[string]*trafficSession), wake: make(chan struct{}, 1), report: store.setTrafficStatus}
-	config := nextEmbyConfig{adminUsername: "console", adminPassword: "test-password"}
-	now := time.Now().UTC()
-	first := playbackEvent{at: now, Session: playbackSession{UserID: "one", UserName: "Ada", ItemID: "movie", PlaySessionID: "tv"}}
-	second := playbackEvent{at: now, Session: playbackSession{UserID: "two", UserName: "Bo", ItemID: "movie", PlaySessionID: "tablet"}}
-	event := func(name string, input playbackEvent) {
-		row := store.apply(name, input)
-		traffic.record(config, name, row, input.TimedOut, input.at)
-	}
-	sample := func(at time.Time, raw string) {
-		t.Helper()
-		var values map[string]map[string]json.Number
-		if err := json.Unmarshal([]byte(raw), &values); err != nil {
-			t.Fatal(err)
-		}
-		data := make(map[string]any)
-		for name, fields := range values {
-			account := make(map[string]any)
-			for key, value := range fields {
-				account[key] = value
+func TestPlaybackTrafficSplitsContinuousEpisodesByAccount(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		bitrate float64
+		want    map[string]float64
+	}{
+		{"all bitrates", 16, map[string]float64{"1": 60, "2": 240, "3": 50}},
+		{"missing bitrate", 0, map[string]float64{"1": 100, "2": 200, "3": 50}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			store, err := openJournal(dir)
+			if err != nil {
+				t.Fatal(err)
 			}
-			data[name] = account
-		}
-		traffic.apply(config, traffic.due(config, at), data, at, store.saveTrafficEstimate)
-	}
-	event("playback.started", first)
-	event("playback.started", second)
-	sample(now.Add(time.Second), `{"Ada":{"traf_1d":900,"traf_7d":2500},"Bo":{"traf_1d":315,"traf_7d":450}}`)
-	end := now.Add(time.Minute)
-	first.at, second.at = end, end
-	event("playback.stopped", first)
-	event("playback.stopped", second)
-	sample(end.Add(trafficSettleDelay), `{"Ada":{"traf_1d":1200,"traf_7d":2800},"Bo":{"traf_1d":315,"traf_7d":450}}`)
-	sample(end.Add(trafficSettleDelay+trafficPoll), `{"Ada":{"traf_1d":1200,"traf_7d":2800},"Bo":{"traf_1d":330,"traf_7d":465}}`)
-	sample(end.Add(trafficSettleDelay+2*trafficPoll), `{"Ada":{"traf_1d":1250,"traf_7d":2850},"Bo":{"traf_1d":330,"traf_7d":465}}`)
-	if err := store.save(); err != nil {
-		t.Fatal(err)
-	}
-	reopened, err := openJournal(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := make(map[string]float64)
-	for _, row := range reopened.rowsAt(end.Add(time.Minute)) {
-		if row.TrafficStatus != "" {
-			t.Errorf("settled record for %s retained status %q", row.UserName, row.TrafficStatus)
-		}
-		found[row.UserName] = row.TrafficEstimateMB
-	}
-	if want := map[string]float64{"Ada": 300, "Bo": 15}; !reflect.DeepEqual(found, want) {
-		t.Fatalf("per-account increments = %v, want %v", found, want)
-	}
-}
+			traffic := playbackTraffic{wake: make(chan struct{}, 1), report: store.setTrafficStatus, save: store.saveTrafficEstimates}
+			config := nextEmbyConfig{adminUsername: "console", adminPassword: "test"}
+			start := time.Date(2026, 12, 3, 0, 45, 0, 0, time.UTC)
+			event := func(kind, user, name, item string, at time.Time) viewingRow {
+				row := store.apply(kind, playbackEvent{at: at, Session: playbackSession{
+					UserID: identifier(user), UserName: name, ItemID: identifier(item), PlaySessionID: "tv",
+				}})
+				traffic.record(config, kind, row, false, at)
+				return row
+			}
+			first := event("playback.started", "one", "Ada", "first", start)
+			store.captureNextEmby(first.ID, nextEmbyObservation{playback: nextEmbyPlayback{BitrateMbps: 8}}, start)
+			sample := func(at time.Time, a, b string) {
+				t.Helper()
+				stats := map[string]any{
+					"Ada": map[string]any{"traf_1d": a},
+					"Bo":  map[string]any{"traf_1d": b},
+				}
+				traffic.apply(config, traffic.due(config, at), stats, at)
+			}
+			sample(start.Add(time.Second), "1000", "0")
+			firstEnd := start.Add(time.Minute)
+			event("playback.stopped", "one", "Ada", "first", firstEnd)
+			// A sample started for the first episode must not settle the group
+			// after the next episode has started, even if the response is late.
+			inFlight := traffic.due(config, firstEnd.Add(trafficSettleDelay))
+			secondStart := firstEnd.Add(trafficSettleDelay + time.Second)
+			second := event("playback.started", "one", "Ada", "second", secondStart)
+			store.captureNextEmby(second.ID, nextEmbyObservation{playback: nextEmbyPlayback{BitrateMbps: test.bitrate}}, secondStart)
+			traffic.apply(config, inFlight, map[string]any{"Ada": map[string]any{"traf_1d": "1100"}}, secondStart)
+			event("playback.started", "two", "Bo", "other", secondStart)
+			sample(secondStart.Add(time.Second), "1100", "50")
+			otherEnd := secondStart.Add(time.Minute)
+			event("playback.stopped", "two", "Bo", "other", otherEnd)
+			sample(otherEnd.Add(trafficSettleDelay), "1150", "100")
+			sample(otherEnd.Add(trafficSettleDelay+trafficPoll), "1150", "100")
+			if first := store.rows["1"].Row; first.TrafficStatus != "pending" ||
+				first.TrafficEstimateSource != "bitrate" || first.TrafficEstimateMB <= 0 {
+				t.Fatalf("first episode should show a bitrate estimate while second is active: %#v", first)
+			}
+			lastEnd := secondStart.Add(2 * time.Minute)
+			event("playback.stopped", "one", "Ada", "second", lastEnd)
+			sample(lastEnd.Add(trafficSettleDelay), "1300", "100")
+			sample(lastEnd.Add(trafficSettleDelay+trafficPoll), "1300", "100")
 
-func TestPlaybackTrafficSettlesAfterPreviousDeadline(t *testing.T) {
-	statuses := make(map[string]string)
-	traffic := playbackTraffic{
-		sessions: make(map[string]*trafficSession), wake: make(chan struct{}, 1),
-		report: func(id, status string) { statuses[id] = status },
-	}
-	config := nextEmbyConfig{adminUsername: "console", adminPassword: "test-password"}
-	start := time.Date(2026, 12, 3, 0, 45, 0, 0, time.UTC)
-	row := viewingRow{ID: "1", UserID: "one", UserName: "Ada", StartedAt: start}
-	var saved float64
-	sample := func(at time.Time, day, week string) {
-		t.Helper()
-		accounts := map[string]any{"Ada": map[string]any{"traf_1d": day, "traf_7d": week}}
-		traffic.apply(config, traffic.due(config, at), accounts, at, func(id string, value float64) {
-			if id != row.ID {
-				t.Errorf("saving a different record: %q", id)
+			if err := store.save(); err != nil {
+				t.Fatal(err)
 			}
-			saved = value
+			reopened, err := openJournal(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := make(map[string]float64)
+			for id, entry := range reopened.rows {
+				row := entry.Row
+				wantSource := ""
+				if row.UserID == "one" {
+					wantSource = "account_split"
+				}
+				if row.TrafficStatus != "" || row.TrafficEstimateSource != wantSource {
+					t.Errorf("unexpected traffic source or status: %#v", row)
+				}
+				got[id] = row.TrafficEstimateMB
+			}
+			if !reflect.DeepEqual(got, test.want) {
+				t.Fatalf("per-episode traffic = %v, want %v", got, test.want)
+			}
 		})
 	}
-
-	traffic.record(config, "playback.started", row, false, start)
-	sample(start.Add(time.Second), "1025.25", "2500.5")
-	end := start.Add(6 * time.Minute)
-	row.EndedAt = &end
-	traffic.record(config, "playback.stopped", row, false, end)
-	sample(end.Add(trafficSettleDelay), "1025.25", "2500.5")
-	sample(end.Add(55*time.Second), "1225.5", "2700.75")
-	if statuses[row.ID] != "pending" || saved != 0 {
-		t.Fatalf("first positive sample should still be pending, got status %q and estimate %v", statuses[row.ID], saved)
-	}
-	sample(end.Add(67*time.Second), "1225.5", "2700.75")
-	if saved != 200.25 {
-		t.Fatalf("settled estimate = %v, want 200.25", saved)
-	}
 }
 
-func TestPlaybackTrafficReportsReasonAtSettlementDeadline(t *testing.T) {
+func TestPlaybackTrafficWaitsForStableSample(t *testing.T) {
+	config := nextEmbyConfig{adminUsername: "console", adminPassword: "test"}
+	start := time.Date(2026, 12, 3, 0, 45, 0, 0, time.UTC)
+	end := start.Add(time.Minute)
+	row := viewingRow{ID: "1", UserID: "one", UserName: "Ada", StartedAt: start, EndedAt: &end}
 	for _, test := range []struct {
-		status   string
-		accounts map[string]any
+		name, day, week, status string
+		want                    float64
 	}{
-		{"stats_unavailable", nil},
-		{"account_unavailable", map[string]any{}},
-		{"no_increase", map[string]any{"Ada": map[string]any{"traf_1d": "20", "traf_7d": "40"}}},
-		{"totals_conflict", map[string]any{"Ada": map[string]any{"traf_1d": "30", "traf_7d": "70"}}},
-		{"unsettled", map[string]any{"Ada": map[string]any{"traf_1d": "30", "traf_7d": "50"}}},
+		{"stable", "80", "100", "pending", 60},
+		{"no increase", "20", "40", "no_increase", 0},
+		{"rolling windows disagree", "80", "101.1", "totals_conflict", 0},
+		{"missing account", "", "", "account_unavailable", 0},
 	} {
-		t.Run(test.status, func(t *testing.T) {
+		t.Run(test.name, func(t *testing.T) {
+			var saved float64
 			var status string
 			traffic := playbackTraffic{
-				sessions: make(map[string]*trafficSession), wake: make(chan struct{}, 1),
 				report: func(_ string, value string) { status = value },
+				save:   func(amounts map[string]float64, _ string) { saved = amounts[row.ID] },
 			}
-			config := nextEmbyConfig{adminUsername: "console", adminPassword: "test-password"}
-			start := time.Date(2026, 12, 3, 0, 45, 0, 0, time.UTC)
-			row := viewingRow{ID: "1", UserID: "one", UserName: "Ada", StartedAt: start}
-			noEstimate := func(id string, _ float64) { t.Errorf("unexpected estimate for %s", id) }
+			sample := func(at time.Time, day, week string) {
+				data := map[string]any{"Ada": map[string]any{"traf_1d": day, "traf_7d": week}}
+				traffic.apply(config, traffic.due(config, at), data, at)
+			}
 			traffic.record(config, "playback.started", row, false, start)
-			initial := map[string]any{"Ada": map[string]any{"traf_1d": "20", "traf_7d": "40"}}
-			traffic.apply(config, traffic.due(config, start), initial, start, noEstimate)
-			end := start.Add(time.Minute)
-			row.EndedAt = &end
+			sample(start, "20", "40")
 			traffic.record(config, "playback.stopped", row, false, end)
-			before := end.Add(89 * time.Second)
-			traffic.apply(config, traffic.due(config, before), test.accounts, before, noEstimate)
-			if status != "pending" {
-				t.Fatalf("status just before deadline = %q", status)
+			sample(end.Add(trafficSettleDelay), test.day, test.week)
+			if saved != 0 || status != "pending" {
+				t.Fatalf("single sample saved %v and status %q", saved, status)
 			}
-			if jobs := traffic.due(config, end.Add(90*time.Second)); len(jobs) != 0 || status != test.status {
-				t.Fatalf("at deadline got %d jobs and status %q, want no jobs and %q", len(jobs), status, test.status)
+			sample(end.Add(trafficSettleDelay+trafficPoll), test.day, test.week)
+			traffic.due(config, end.Add(trafficEndWindow))
+			if saved != test.want || status != test.status {
+				t.Fatalf("saved %v and status %q, want %v, %q", saved, status, test.want, test.status)
 			}
 		})
 	}
 }
 
-func TestPlaybackTrafficRejectsNewEpisodeDuringSettlement(t *testing.T) {
+func TestPlaybackTrafficKeepsFailedBaselineSeparateFromNextEpisode(t *testing.T) {
+	config := nextEmbyConfig{adminUsername: "console", adminPassword: "test"}
+	start := time.Date(2026, 12, 3, 0, 45, 0, 0, time.UTC)
+	firstEnd := start.Add(time.Minute)
+	first := viewingRow{ID: "1", UserID: "one", UserName: "Ada", StartedAt: start, EndedAt: &firstEnd}
+	secondStart := firstEnd.Add(time.Second)
+	secondEnd := secondStart.Add(time.Minute)
+	second := viewingRow{ID: "2", UserID: "one", UserName: "Ada", StartedAt: secondStart, EndedAt: &secondEnd}
 	statuses := make(map[string]string)
 	traffic := playbackTraffic{
-		sessions: make(map[string]*trafficSession), wake: make(chan struct{}, 1),
 		report: func(id, status string) { statuses[id] = status },
+		save:   func(amounts map[string]float64, _ string) { t.Errorf("unexpected estimate: %v", amounts) },
 	}
-	config := nextEmbyConfig{adminUsername: "console", adminPassword: "test-password"}
-	start := time.Date(2026, 12, 3, 0, 45, 0, 0, time.UTC)
-	previous := viewingRow{ID: "1", UserID: "one", UserName: "Ada", StartedAt: start}
-	end := start.Add(time.Minute)
-	next := viewingRow{ID: "2", UserID: "one", UserName: "Ada", StartedAt: end.Add(trafficSettleDelay + time.Second)}
-	noEstimate := func(id string, _ float64) { t.Errorf("unexpected estimate for %s", id) }
-	traffic.record(config, "playback.started", previous, false, start)
-	initial := map[string]any{"Ada": map[string]any{"traf_1d": "20"}}
-	traffic.apply(config, traffic.due(config, start), initial, start, noEstimate)
-	previous.EndedAt = &end
-	traffic.record(config, "playback.stopped", previous, false, end)
-	jobs := traffic.due(config, end.Add(trafficSettleDelay))
-	if len(jobs) != 1 || !jobs[0].end || jobs[0].id != previous.ID || statuses[previous.ID] != "pending" {
-		t.Fatalf("previous episode should be pending settlement, got %v and %q", jobs, statuses[previous.ID])
+	traffic.record(config, "playback.started", first, false, start)
+	traffic.record(config, "playback.stopped", first, false, firstEnd)
+	traffic.record(config, "playback.started", second, false, secondStart)
+	if jobs := traffic.due(config, secondStart); len(jobs) != 0 {
+		t.Errorf("sampled new baseline inside the first settlement window: %v", jobs)
 	}
-
-	traffic.record(config, "playback.started", next, false, next.StartedAt)
-	combined := map[string]any{"Ada": map[string]any{"traf_1d": "50"}}
-	traffic.apply(config, jobs, combined, next.StartedAt, noEstimate)
-	if jobs := traffic.due(config, next.StartedAt); len(jobs) != 0 || statuses[previous.ID] != "overlap" {
-		t.Fatalf("switching episodes should block estimates, got %v and %q", jobs, statuses[previous.ID])
-	}
-	nextEnd := next.StartedAt.Add(time.Minute)
-	next.EndedAt = &nextEnd
-	traffic.record(config, "playback.stopped", next, false, nextEnd)
-	if statuses[next.ID] != "overlap" {
-		t.Fatalf("new episode status = %q, want overlap", statuses[next.ID])
-	}
-}
-
-func TestPlaybackTrafficConfigChangePreservesAccountBoundary(t *testing.T) {
-	statuses := make(map[string]string)
-	traffic := playbackTraffic{
-		sessions: make(map[string]*trafficSession), wake: make(chan struct{}, 1),
-		report: func(id, status string) { statuses[id] = status },
-	}
-	config := nextEmbyConfig{adminUsername: "console", adminPassword: "old-password"}
-	newConfig := config
-	newConfig.adminPassword = "new-password"
-	start := time.Date(2026, 12, 3, 0, 45, 0, 0, time.UTC)
-	previous := viewingRow{ID: "1", UserID: "one", UserName: "Ada", StartedAt: start}
-	noEstimate := func(id string, _ float64) { t.Errorf("unexpected estimate for %s", id) }
-	traffic.record(config, "playback.started", previous, false, start)
-	initial := map[string]any{"Ada": map[string]any{"traf_1d": "20"}}
-	traffic.apply(config, traffic.due(config, start), initial, start, noEstimate)
-	end := start.Add(time.Minute)
-	previous.EndedAt = &end
-	traffic.record(config, "playback.stopped", previous, false, end)
-	at := end.Add(trafficSettleDelay)
-	oldJobs := traffic.due(config, at)
-	if len(oldJobs) != 1 || statuses[previous.ID] != "pending" {
-		t.Fatalf("previous episode should be pending settlement, got %v and %q", oldJobs, statuses[previous.ID])
-	}
-	at = at.Add(time.Second)
-	traffic.due(newConfig, at)
-	if statuses[previous.ID] != "interrupted" {
-		t.Fatalf("status after configuration change = %q, want interrupted", statuses[previous.ID])
-	}
-	traffic.apply(config, oldJobs, initial, at, noEstimate)
-
-	traffic.record(newConfig, "playback.started", viewingRow{ID: "2", UserID: "one", UserName: "Ada", StartedAt: at}, false, at)
-	traffic.record(newConfig, "playback.started", viewingRow{ID: "3", UserID: "two", UserName: "Bo", StartedAt: at}, false, at)
-	jobs := traffic.due(newConfig, at)
-	if len(jobs) != 1 || jobs[0].id != "3" || jobs[0].end {
-		t.Fatalf("only the other account may capture a baseline, got %v", jobs)
-	}
-}
-
-func TestPlaybackTrafficRejectsOverlapAndRollingWindowChanges(t *testing.T) {
-	traffic := playbackTraffic{sessions: make(map[string]*trafficSession), wake: make(chan struct{}, 1)}
-	config := nextEmbyConfig{adminUsername: "console", adminPassword: "test-password"}
-	now := time.Now().UTC()
-	first := viewingRow{ID: "1", UserID: "one", UserName: "Ada", StartedAt: now}
-	second := viewingRow{ID: "2", UserID: "one", UserName: "Ada", StartedAt: now.Add(time.Second)}
-	third := viewingRow{ID: "3", UserID: "other", UserName: "Bo", StartedAt: now}
-	traffic.record(config, "playback.started", first, false, now)
-	traffic.record(config, "playback.started", third, false, now)
-	initial := map[string]any{
-		"Ada": map[string]any{"traf_1d": json.Number("20")},
-		"Bo":  map[string]any{"traf_1d": json.Number("600"), "traf_7d": json.Number("2000")},
-	}
-	noEstimate := func(id string, _ float64) { t.Errorf("unexpected estimate for %s", id) }
-	traffic.apply(config, traffic.due(config, now), initial, now, noEstimate)
-	traffic.record(config, "playback.started", second, false, second.StartedAt)
-	end := now.Add(time.Minute)
-	for _, row := range []viewingRow{first, second, third} {
-		row.EndedAt = &end
-		traffic.record(config, "playback.stopped", row, false, end)
-	}
-	after := map[string]any{
-		"Ada": map[string]any{"traf_1d": json.Number("55")},
-		"Bo":  map[string]any{"traf_1d": json.Number("620"), "traf_7d": json.Number("2200")},
-	}
-	for _, at := range []time.Time{end.Add(trafficSettleDelay), end.Add(trafficSettleDelay + trafficPoll)} {
-		jobs := traffic.due(config, at)
-		if len(jobs) != 1 || jobs[0].id != "3" || !jobs[0].end {
-			t.Fatalf("overlapping sessions must not be sampled: %+v", jobs)
-		}
-		traffic.apply(config, jobs, after, at, noEstimate)
+	traffic.record(config, "playback.stopped", second, false, secondEnd)
+	if statuses["1"] != "no_baseline" || statuses["2"] != "no_baseline" {
+		t.Fatalf("unexpected statuses: %v", statuses)
 	}
 }

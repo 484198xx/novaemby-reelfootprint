@@ -151,21 +151,23 @@ func TestEndedRecordTrafficRoute(t *testing.T) {
 	event.at = now.Add(time.Minute)
 	store.apply("playback.stopped", event)
 	store.setTrafficStatus(row.ID, "pending")
-	assertTraffic := func(wantStatus string, wantEstimate float64) {
+	assertTraffic := func(wantStatus string, wantEstimate float64, wantSource string) {
 		t.Helper()
 		var result struct {
-			TrafficStatus     string  `json:"trafficStatus"`
-			TrafficEstimateMB float64 `json:"trafficEstimateMB"`
+			TrafficStatus         string  `json:"trafficStatus"`
+			TrafficEstimateMB     float64 `json:"trafficEstimateMB"`
+			TrafficEstimateSource string  `json:"trafficEstimateSource"`
 		}
 		res := handle(nil, request)
 		if res.Status != http.StatusOK || json.Unmarshal(res.Body, &result) != nil ||
-			result.TrafficStatus != wantStatus || result.TrafficEstimateMB != wantEstimate {
+			result.TrafficStatus != wantStatus || result.TrafficEstimateMB != wantEstimate ||
+			result.TrafficEstimateSource != wantSource {
 			t.Fatalf("unexpected traffic response (%d): %s", res.Status, res.Body)
 		}
 	}
-	assertTraffic("pending", 0)
-	store.saveTrafficEstimate(row.ID, 256)
-	assertTraffic("", 256)
+	assertTraffic("pending", 0, "")
+	store.saveTrafficEstimates(map[string]float64{row.ID: 256}, "account_split")
+	assertTraffic("", 256, "account_split")
 }
 
 func TestManifestAndAdminRoutes(t *testing.T) {
