@@ -1,8 +1,8 @@
-# 观影档案
+# ReelFootprint · 观影足迹
 
 NovaEmby 管理员插件，由 [aicf](https://github.com/484198xx) 开发。查看播放时间线、多人实时会话和观看趋势，并接入 NextEmby 查看账号流量及管理服务。
 
-- [下载 0.2.22 安装包](https://github.com/484198xx/novaemby-watch-journal/releases/tag/viewing-journal-v0.2.22)
+- [下载 0.2.22 安装包](https://github.com/484198xx/novaemby-reelfootprint/releases/tag/viewing-journal-v0.2.22)
 - [使用说明与界面截图](plugins/viewing-journal/README.md) · [0.2.22 更新记录](plugins/viewing-journal/CHANGELOG/0.2.22.md)
 
 ## 安装
@@ -13,7 +13,7 @@ NovaEmby 管理员插件，由 [aicf](https://github.com/484198xx) 开发。查�
 - **上传 ZIP**　从 Release 下载 `viewing-journal-0.2.22.zip`，在 NovaEmby 插件管理中上传安装。
 
 ```text
-https://raw.githubusercontent.com/484198xx/novaemby-watch-journal/main/index.json
+https://raw.githubusercontent.com/484198xx/novaemby-reelfootprint/main/index.json
 ```
 
 ## 构建

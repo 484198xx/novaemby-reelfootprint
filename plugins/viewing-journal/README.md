@@ -13,7 +13,7 @@
 
 需要已激活插件功能的 NovaEmby `0.17.7` 或更新版本，支持 Linux x86_64 和 ARM64。
 
-1. 从[个人版 Release](https://github.com/484198xx/novaemby-watch-journal/releases/latest)下载插件 ZIP，在 NovaEmby 插件管理中使用「上传安装」，并确认第三方安装提示。
+1. 从[个人版 Release](https://github.com/484198xx/novaemby-reelfootprint/releases/latest)下载插件 ZIP，在 NovaEmby 插件管理中使用「上传安装」，并确认第三方安装提示。
 2. 从 NovaEmby 左侧插件菜单打开「观影档案」。播放记录从插件启用后开始采集。
 3. 需要流量和管理功能时，在插件设置中填写 NovaEmby 可访问的 NextEmby 根地址、管理员用户名和密码。仅接入旧版智能体接口时可配置 Agent Key，可用功能取决于密钥的权限。
 

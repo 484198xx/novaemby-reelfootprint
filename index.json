@@ -7,7 +7,7 @@
       "name": "观影档案",
       "description": "查看 NovaEmby 播放时间线、实时会话和观看趋势，可连接 NextEmby 查看账号流量及管理服务。",
       "author": "aicf",
-      "homepage": "https://github.com/484198xx/novaemby-watch-journal",
+      "homepage": "https://github.com/484198xx/novaemby-reelfootprint",
       "versions": [
         {
           "version": "0.2.22",
@@ -17,7 +17,7 @@
             "linux/amd64",
             "linux/arm64"
           ],
-          "url": "https://github.com/484198xx/novaemby-watch-journal/releases/download/viewing-journal-v0.2.22/viewing-journal-0.2.22.zip",
+          "url": "https://github.com/484198xx/novaemby-reelfootprint/releases/download/viewing-journal-v0.2.22/viewing-journal-0.2.22.zip",
           "sha256": "3b8e995734aca2fa1520d45306e53699093a3b9a89508cdc9a5196718cee77fd",
           "size": 5596799,
           "changelog": "## 更新内容\n\n这次汇总了自 0.2.15 以来的改动。\n\n- **桌面概况**：近期播放固定在右栏，当前观看的进度更醒目。较矮的笔记本视口能更早看到播放列表。\n- **手机概况**：统计改为两行展示，日期、当天数据和查看记录集中在同一区域。近期播放给长片名留出了更多空间。\n- **当前观看**：支持用户头像。多人播放时可按用户查看、搜索与筛选会话。码率和 CDN 限速分开展示，上游提供速度时单独显示。\n- **NextEmby 管理**：会话列表补齐线路与进度，系统页增加浏览器媒体库访问限制和回源设置，批量修改到期日会反馈实际更新人数。",
@@ -31,7 +31,7 @@
             "linux/amd64",
             "linux/arm64"
           ],
-          "url": "https://github.com/484198xx/novaemby-viewing-journal/releases/download/viewing-journal-v0.2.15/viewing-journal-0.2.15.zip",
+          "url": "https://github.com/484198xx/novaemby-reelfootprint/releases/download/viewing-journal-v0.2.15/viewing-journal-0.2.15.zip",
           "sha256": "ad894cd17939e727c6e9323f651a84d6fd5473c94c3d4c20eb329985c852b575",
           "size": 5563904,
           "changelog": "## 观影档案 0.2.15\n\n- 连续切集或同账号多端播放时，等这一轮播放结束后，按各条记录的播放时长分配该账号的 NextEmby 流量增量。每条记录都有可用码率时，也将码率纳入分配。各账号独立结算。\n- 已记录码率的播放在结束后可先显示估算，扣除已知的暂停时间。账号流量结算成功后更新该值，详情会标明估算依据。\n- 保存了码率和会话时长的旧记录可以补算。缺少可用账号差值和码率时，详情会显示缺失原因。",
@@ -45,7 +45,7 @@
             "linux/amd64",
             "linux/arm64"
           ],
-          "url": "https://github.com/484198xx/novaemby-viewing-journal/releases/download/viewing-journal-v0.2.14/viewing-journal-0.2.14.zip",
+          "url": "https://github.com/484198xx/novaemby-reelfootprint/releases/download/viewing-journal-v0.2.14/viewing-journal-0.2.14.zip",
           "sha256": "48fdfea8c1ac23466fa4770e086a23c98e18d44c0a388935b1205538dd9acb5e",
           "size": 5555892,
           "changelog": "## 观影档案 0.2.14\n\n- 记录 NovaEmby 播放历史，显示实时观看、播放进度和每日趋势。\n- 在时间线显示可归属到单次播放的流量估算，并提供近 24 小时和近 30 天的 NextEmby 账号汇总。\n- 集成 NextEmby 会话、用户、网盘和系统管理，适配桌面与手机。",
