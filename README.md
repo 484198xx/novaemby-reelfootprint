@@ -5,6 +5,14 @@ NovaEmby 管理员插件，由 [aicf](https://github.com/484198xx) 开发。查�
 - [下载 0.2.23 安装包](https://github.com/484198xx/novaemby-reelfootprint/releases/tag/reelfootprint-v0.2.23)
 - [使用说明与界面截图](plugins/reelfootprint/README.md) · [0.2.23 更新记录](plugins/reelfootprint/CHANGELOG/0.2.23.md)
 
+## 功能介绍
+
+- **实时观看**　查看多人、多设备的播放和暂停状态，显示用户头像、海报和播放进度百分比。接入 NextEmby 后，可显示会话上报的播放城市、视频码率和实时速度。
+- **播放时间线**　按用户、片名、类型、日期和播放状态查找记录，点开可查看剧集信息、退出时进度及播放详情。
+- **观看趋势**　按日查看播放次数、会话时长和播放流量，点击图表可查看当天的记录。
+- **账号流量**　接入 NextEmby 后，可查看每个账号近 24 小时和近 30 天的用量。单次播放流量在有可用数据时显示估算值。
+- **NextEmby 管理**　在插件内查看服务器资源、活跃会话和缓存，管理账号备注、有效期及封禁状态。
+
 ## 安装
 
 需要已激活插件功能的 NovaEmby `0.17.7` 或更新版本，支持 Linux x86_64 和 ARM64。
