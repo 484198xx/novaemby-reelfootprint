@@ -98,6 +98,7 @@ type nextEmbySession struct {
 	AppVersion json.RawMessage `json:"app_version"`
 	Bitrate    json.RawMessage `json:"bitrate_mbps"`
 	Limit      json.RawMessage `json:"allocated_limit_mbps"`
+	Speed      json.RawMessage `json:"speed"`
 	MediaInfo  json.RawMessage `json:"media_info"`
 }
 
@@ -188,6 +189,7 @@ func (remote nextEmbySession) city() string {
 type nextEmbyPlayback struct {
 	BitrateMbps float64 `json:"bitrateMbps,omitempty"`
 	LimitMbps   float64 `json:"limitMbps,omitempty"`
+	Speed       string  `json:"speed,omitempty"`
 	Source      string  `json:"source,omitempty"`
 	Mode        string  `json:"mode,omitempty"`
 	AppVersion  string  `json:"appVersion,omitempty"`
@@ -202,6 +204,7 @@ func (remote nextEmbySession) observation() nextEmbyObservation {
 	playback := nextEmbyPlayback{
 		BitrateMbps: nextEmbyMbps(remote.Bitrate),
 		LimitMbps:   nextEmbyMbps(remote.Limit),
+		Speed:       nextEmbySpeed(remote.Speed),
 		AppVersion:  nextEmbyAppVersion(nextEmbyText(remote.AppVersion)),
 	}
 	if playback.BitrateMbps == 0 && len(remote.MediaInfo) > 0 {
@@ -256,6 +259,44 @@ func nextEmbyMbps(raw json.RawMessage) float64 {
 		return 0
 	}
 	return rate
+}
+
+func nextEmbySpeed(raw json.RawMessage) string {
+	if len(raw) == 0 || len(raw) > 96 {
+		return ""
+	}
+	value := strings.TrimSpace(string(raw))
+	if strings.HasPrefix(value, "\"") {
+		var text string
+		if json.Unmarshal(raw, &text) != nil {
+			return ""
+		}
+		value = strings.TrimSpace(text)
+	} else if !json.Valid([]byte(value)) {
+		return ""
+	}
+	if value == "" || len(value) > 64 {
+		return ""
+	}
+	units := []string{"GiB/s", "MiB/s", "KiB/s", "GB/s", "MB/s", "KB/s", "Gbps", "Mbps", "Kbps", "Mbit/s", "Kbit/s", "Gbit/s", "B/s", "bps", "倍", "x"}
+	numeric := value
+	unit := ""
+	for _, candidate := range units {
+		if strings.HasSuffix(strings.ToLower(value), strings.ToLower(candidate)) {
+			numeric = strings.TrimSpace(value[:len(value)-len(candidate)])
+			unit = value[len(value)-len(candidate):]
+			break
+		}
+	}
+	rate, err := strconv.ParseFloat(numeric, 64)
+	if err != nil || !(rate >= 0 && rate <= 1e12) {
+		return ""
+	}
+	formatted := strconv.FormatFloat(rate, 'f', -1, 64)
+	if unit != "" && unit != "x" && unit != "倍" {
+		formatted += " "
+	}
+	return formatted + unit
 }
 
 func nextEmbyAppVersion(value string) string {

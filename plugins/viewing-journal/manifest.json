@@ -1,12 +1,12 @@
 {
   "id": "viewing-journal",
   "name": "观影档案",
-  "version": "0.2.15",
+  "version": "0.2.22",
   "protocol": 1,
   "minServerVersion": "0.17.7",
   "description": "查看 NovaEmby 播放时间线、实时会话和观看趋势，可连接 NextEmby 查看账号流量及管理服务。",
   "author": "aicf",
-  "homepage": "https://github.com/484198xx/novaemby-viewing-journal",
+  "homepage": "https://github.com/484198xx/novaemby-watch-journal",
   "page": { "title": "观影档案", "path": "/viewing-journal/", "icon": "history" },
   "entry": {
     "linux/amd64": "bin/viewing-journal-linux-amd64",

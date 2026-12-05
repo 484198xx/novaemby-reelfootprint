@@ -183,7 +183,15 @@ func TestInvalidAgentBodiesAreNeverForwarded(t *testing.T) {
 		{"user-expiry", `{"users":[{"username":"Ada","expiry_date":"2026-12-02","admin":true}]}`},
 		{"user-group", `{"overclock_mode":true,"expire_days":-1}`},
 		{"user-group", `{"overclock_mode":true,"expire_days":1e30}`},
+		{"system-settings", `{"system":{}}`},
+		{"system-settings", `{"system":{"enable_group_chat":true}}`},
+		{"system-settings", `{"system":{"disable_web_access":"false"}}`},
 		{"system-settings", `{"system":{"enable_ip_lock":true,"disable_web_access":true}}`},
+		{"system-settings", `{"system":{"fallback_on_fail":true}}`},
+		{"system-settings", `{"system":{"fallback_on_fail":true,"fallback_for_guest":false,"fallback_small_file":true,"fallback_small_file_size":-1}}`},
+		{"system-settings", `{"system":{"fallback_on_fail":true,"fallback_for_guest":false,"fallback_small_file":true,"fallback_small_file_size":1e400}}`},
+		{"system-settings", `{"system":{"fallback_on_fail":true,"fallback_for_guest":false,"fallback_small_file":true,"fallback_small_file_size":"150"}}`},
+		{"system-settings", `{"system":{"fallback_on_fail":true,"fallback_for_guest":false,"fallback_small_file":true,"fallback_small_file_size":150,"enable_ip_lock":true}}`},
 		{"session-kill", `{"session_id":"../evil"}`},
 		{"session-kill", `{"session_id":"x\\y"}`},
 		{"session-kill", `{"session_id":".."}`},
@@ -200,6 +208,25 @@ func TestInvalidAgentBodiesAreNeverForwarded(t *testing.T) {
 	}
 }
 
+func TestAgentForwardsVerifiedSystemSettingsShapes(t *testing.T) {
+	for _, input := range []string{
+		`{"system":{"disable_web_access":false}}`,
+		`{"system":{"fallback_for_guest":false,"fallback_on_fail":true,"fallback_small_file":true,"fallback_small_file_size":150.5}}`,
+	} {
+		do := func(request *http.Request) (*http.Response, error) {
+			raw, err := io.ReadAll(request.Body)
+			if err != nil || string(raw) != input || request.Method != http.MethodPost || request.URL.Path != "/api/system/settings" {
+				t.Errorf("unexpected upstream settings request: %s %s %s, %v", request.Method, request.URL.Path, raw, err)
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"status":"success"}`))}, nil
+		}
+		result := executeAgent(context.Background(), do, testAgentConfig(t, "https://nextemby.example"), "system-settings", agentOperations["system-settings"], []byte(input))
+		if result.Status != http.StatusOK {
+			t.Fatalf("verified setting rejected: %d %s", result.Status, result.Body)
+		}
+	}
+}
+
 func TestAgentReadProjectionDropsNestedCredentialsAndURLs(t *testing.T) {
 	for _, tc := range []struct {
 		operation, input string
@@ -207,8 +234,8 @@ func TestAgentReadProjectionDropsNestedCredentialsAndURLs(t *testing.T) {
 	}{
 		{"sys-stats", `{"cpu":"12.5","ram":50,"disk":{"used":23,"total":100,"password":"private-marker"},"net":{"up":0,"down":4,"token":"private-marker"}}`,
 			[]string{`"cpu":12.5`, `"disk":{"total":100,"used":23}`, `"net":{"down":4,"up":0}`}},
-		{"active-sessions", `[{"session_id":"session","item_id":9007199254740993,"item_name":"可见片名","remote_end_point":"private-marker","media_info":{"bitrate_mbps":"24.5","unknown":"private-marker"},"raw_ua":"private-marker","poster_url":"https://private-marker","location":"成都"}]`,
-			[]string{`"session_id":"session"`, `"item_id":"9007199254740993"`, `"bitrate_mbps":24.5`, `"location":"成都"`}},
+		{"active-sessions", `[{"session_id":"session","item_id":9007199254740993,"item_name":"可见片名","remote_end_point":"private-marker","media_info":{"bitrate_mbps":"24.5","unknown":"private-marker"},"raw_ua":"private-marker","poster_url":"https://private-marker","location":"成都","speed":2000}]`,
+			[]string{`"session_id":"session"`, `"item_id":"9007199254740993"`, `"bitrate_mbps":24.5`, `"location":"成都"`, `"speed":"2000"`}},
 		{"users-list", `{"status":"success","total":2,"data":{"Ada":{"remark":"可见备注","expiry_date":"2026-12-02","cookies":"private-marker","password":"private-marker","stats":{"count_24h":2,"last_ip":"private-marker","dur_1d_str":"5m"}},"Bo":{"remark":"test-agent-secret","is_banned":false}}}`,
 			[]string{`"username":"Ada"`, `"remark":"可见备注"`, `"total":2`, `"count_24h":2`, `"is_banned":false`}},
 		{"cache", `[{"user":"Ada","file_name":"媒体","provider_account_name":"主账户","key":"private-marker","redirect_url":"https://private-marker","expires_in":"120","is_mismatch":false}]`,
@@ -259,6 +286,34 @@ func TestAgentMutationSignalsValidityWithoutLeakingUpstreamMessages(t *testing.T
 		if result.Status != tc.status || !strings.Contains(body, tc.expected) || strings.Contains(body, "raw credential") {
 			t.Fatalf("incorrect sanitized outcome for %s: %d %s", tc.operation, result.Status, body)
 		}
+	}
+}
+
+func TestAgentMutationDistinguishesConfirmationFromHTTP200(t *testing.T) {
+	const expiry = `{"users":[{"username":"Ada","expiry_date":"2026-12-31"},{"username":"Lee","expiry_date":"2026-12-31"}]}`
+	for _, tc := range []struct {
+		name, operation, input, upstream, expected string
+		status                                     int
+	}{
+		{"plain detail", "restart", `{}`, `{"detail":"private-marker"}`, "接口未确认成功", 502},
+		{"validation detail", "restart", `{}`, `{"detail":[{"msg":"private-marker"}]}`, "接口未确认成功", 502},
+		{"switch without confirmation", "system-settings", `{"system":{"enable_ip_lock":true}}`, `{"message":"private-marker"}`, "未确认操作成功", 502},
+		{"switch empty response", "system-settings", `{"system":{"enable_ip_lock":true}}`, "", "未确认操作成功", 502},
+		{"switch with confirmation", "system-settings", `{"system":{"enable_ip_lock":true}}`, `{"status":"success","detail":"private-marker"}`, "已接受系统设置更新", 200},
+		{"expiry partial count", "user-expiry", expiry, `{"count":1,"message":"private-marker"}`, "已更新 1 个账号，本次提交 2 个", 200},
+		{"expiry zero count", "user-expiry", expiry, `{"count":0,"message":"private-marker"}`, "已更新 0 个账号，本次提交 2 个", 200},
+		{"bodyless session acknowledgement", "session-kill", `{"session_id":"session"}`, "", "已接受结束会话请求", 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			do := func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.upstream))}, nil
+			}
+			result := executeAgent(context.Background(), do, testAgentConfig(t, "https://nextemby.example"), tc.operation, agentOperations[tc.operation], []byte(tc.input))
+			body := string(result.Body)
+			if result.Status != tc.status || !strings.Contains(body, tc.expected) || strings.Contains(body, "private-marker") {
+				t.Fatalf("incorrect sanitized outcome: %d %s", result.Status, body)
+			}
+		})
 	}
 }
 

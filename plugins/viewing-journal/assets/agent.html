@@ -39,12 +39,6 @@
       <button id="systemTab" type="button" role="tab" aria-selected="false" aria-controls="systemPanel" tabindex="-1">系统</button>
     </div>
     <section id="monitorPanel" role="tabpanel" aria-labelledby="monitorTab" tabindex="0">
-      <section class="agent-section" id="metricsSection" aria-labelledby="metricsHeading">
-        <div class="agent-section-head"><h2 id="metricsHeading">系统监控</h2><time class="agent-updated" id="metricsUpdated" hidden></time></div>
-        <p id="metricsRead" class="agent-read-notice" role="status">等待连接</p>
-        <dl id="agentMetrics" class="agent-metrics"></dl>
-        <p id="metricsNotice" class="agent-empty" role="status" hidden></p>
-      </section>
       <section class="agent-section" id="sessionsSection" aria-labelledby="sessionsHeading">
         <div class="agent-section-head">
           <div><h2 id="sessionsHeading">活跃会话</h2><p id="sessionCount" class="muted"></p></div>
@@ -53,6 +47,12 @@
         <p id="sessionsRead" class="agent-read-notice" role="status">等待连接</p>
         <div id="agentSessions"></div>
         <p id="sessionsNotice" class="agent-empty" role="status" hidden></p>
+      </section>
+      <section class="agent-section" id="metricsSection" aria-labelledby="metricsHeading">
+        <div class="agent-section-head"><h2 id="metricsHeading">服务器资源</h2><time class="agent-updated" id="metricsUpdated" hidden></time></div>
+        <p id="metricsRead" class="agent-read-notice" role="status">等待连接</p>
+        <dl id="agentMetrics" class="agent-metrics"></dl>
+        <p id="metricsNotice" class="agent-empty" role="status" hidden></p>
       </section>
     </section>
     <section id="usersPanel" role="tabpanel" aria-labelledby="usersTab" tabindex="0" hidden>
@@ -66,6 +66,7 @@
           <label class="agent-search"><span class="sr-only">搜索账号或备注</span><input id="agentUserSearch" type="search" maxlength="150" placeholder="搜索账号或备注"></label>
           <p id="userSelection" class="muted" role="status"></p>
         </div>
+        <p id="usersPartial" class="agent-read-notice" data-failed role="status" hidden></p>
         <div class="agent-selection-bar" id="userSelectionBar" role="group" aria-label="已选账号操作" hidden>
           <p id="userSelectionScope" role="status"></p>
           <div class="agent-selection-actions">
@@ -81,11 +82,10 @@
       <section class="agent-section" aria-labelledby="userActionsHeading">
         <div class="agent-section-head"><h2 id="userActionsHeading">用户操作</h2></div>
         <div class="agent-action-list">
-          <button type="button" data-operation="user-settings">更新用户 Cookie 和缓存路径<span aria-hidden="true">→</span></button>
-          <button type="button" data-operation="user-edit">修改账号信息<span aria-hidden="true">→</span></button>
-          <button type="button" data-operation="user-ban">封禁或解封<span aria-hidden="true">→</span></button>
-          <button type="button" data-operation="user-approve">批量审批注册<span aria-hidden="true">→</span></button>
+          <button type="button" data-operation="user-approve"><span><strong>批量审批注册</strong><small>审批指定的注册申请</small></span><span aria-hidden="true">→</span></button>
+          <button type="button" data-operation="user-ban"><span><strong>封禁或解封</strong><small>修改指定账号的访问权限</small></span><span aria-hidden="true">→</span></button>
         </div>
+        <p class="agent-settings-note">修改账号密码、115 Cookie 或缓存路径，请到 NextEmby 后台的对应账号里操作。</p>
       </section>
     </section>
     <section id="storagePanel" role="tabpanel" aria-labelledby="storageTab" tabindex="0" hidden>
@@ -96,22 +96,43 @@
         <p id="cacheNotice" class="agent-empty" role="status" hidden></p>
       </section>
       <section class="agent-section" aria-labelledby="driveToolsHeading">
-        <div class="agent-section-head"><h2 id="driveToolsHeading">网盘设置</h2></div>
+        <div class="agent-section-head"><h2 id="driveToolsHeading">网盘与秒传</h2></div>
         <div class="agent-action-list">
-          <button type="button" data-operation="drive-check">检查管理员网盘<span aria-hidden="true">→</span></button>
-          <button type="button" data-operation="master-cookie">更换主账号 Cookie<span aria-hidden="true">→</span></button>
-          <button type="button" data-operation="user-group">更新用户组模板<span aria-hidden="true">→</span></button>
+          <button type="button" data-operation="drive-check"><span><strong>检查管理员网盘</strong><small>读取当前挂载状态</small></span><span aria-hidden="true">→</span></button>
+          <button type="button" data-operation="master-cookie"><span><strong>更换主账号 Cookie</strong><small>更新主账号的 115 授权</small></span><span aria-hidden="true">→</span></button>
+          <button type="button" data-operation="user-group"><span><strong>用户组策略</strong><small>秒传超频与到期账号自动删除</small></span><span aria-hidden="true">→</span></button>
         </div>
       </section>
     </section>
     <section id="systemPanel" role="tabpanel" aria-labelledby="systemTab" tabindex="0" hidden>
       <section class="agent-section" aria-labelledby="systemHeading">
-        <div class="agent-section-head"><h2 id="systemHeading">系统控制</h2></div>
+        <div class="agent-section-head"><h2 id="systemHeading">访问与播放</h2></div>
+        <p class="agent-settings-note">当前状态请在 NextEmby 后台查看。这里可以选择目标状态并提交。</p>
+        <div class="agent-setting">
+          <div><h3 id="passwordProtection">密码防护</h3><p>连续输错密码 5 次时，锁定该 IP 15 分钟。</p><p id="ipLockResult" class="agent-setting-result" role="status" hidden></p></div>
+          <div class="agent-setting-actions" role="group" aria-labelledby="passwordProtection">
+            <button type="button" data-operation="system-settings" data-setting="enable_ip_lock" data-value="true">开启</button>
+            <button type="button" data-operation="system-settings" data-setting="enable_ip_lock" data-value="false">关闭</button>
+          </div>
+        </div>
+        <div class="agent-setting">
+          <div><h3 id="webMediaAccess">浏览器访问媒体库</h3><p>控制用户能否通过浏览器访问 NextEmby 媒体库。</p><p id="webAccessResult" class="agent-setting-result" role="status" hidden></p></div>
+          <div class="agent-setting-actions" role="group" aria-labelledby="webMediaAccess">
+            <button type="button" data-operation="system-settings" data-setting="disable_web_access" data-value="false">允许</button>
+            <button type="button" data-operation="system-settings" data-setting="disable_web_access" data-value="true">禁止</button>
+          </div>
+        </div>
+        <div class="agent-setting">
+          <div><h3>回源本地</h3><p>管理失败回源、访客回源和小文件回源。</p><p id="fallbackResult" class="agent-setting-result" role="status" hidden></p></div>
+          <button class="action" type="button" data-operation="system-settings" data-setting="fallback">配置回源</button>
+        </div>
+      </section>
+      <section class="agent-section" aria-labelledby="maintenanceHeading">
+        <div class="agent-section-head"><h2 id="maintenanceHeading">通知与维护</h2></div>
         <div class="agent-action-list">
-          <button type="button" data-operation="admin-password">重置管理员密码<span aria-hidden="true">→</span></button>
-          <button type="button" data-operation="notification-test">发送测试通知<span aria-hidden="true">→</span></button>
-          <button type="button" data-operation="system-settings">设置 IP 锁<span aria-hidden="true">→</span></button>
-          <button type="button" data-operation="restart" class="agent-danger">重启代理服务<span aria-hidden="true">→</span></button>
+          <button type="button" data-operation="notification-test"><span><strong>发送测试通知</strong><small>验证已配置的通知渠道</small></span><span aria-hidden="true">→</span></button>
+          <button type="button" data-operation="admin-password" class="agent-danger"><span><strong>重置管理员密码</strong><small>更新登录凭据后需同步插件配置</small></span><span aria-hidden="true">→</span></button>
+          <button type="button" data-operation="restart" class="agent-danger"><span><strong>重启代理服务</strong><small>服务可能短暂中断</small></span><span aria-hidden="true">→</span></button>
         </div>
       </section>
     </section>

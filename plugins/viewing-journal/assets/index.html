@@ -54,7 +54,7 @@
                 <button type="button" data-metric="traffic" aria-pressed="false">播放流量</button>
               </div>
             </div>
-            <label class="chart-date"><span>选择日期</span><input id="chartDate" type="date"></label>
+            <label class="chart-date" id="chartDateControl"><span>选择日期</span><input id="chartDate" type="date"></label>
             <div class="trend-caption">
               <p id="chartHint" class="muted">选择日期，查看当天的会话时长和播放次数。</p>
               <button id="viewAccountTraffic" class="inline-link" type="button" hidden>查看账号用量 <span aria-hidden="true">→</span></button>
@@ -70,8 +70,8 @@
               </div>
               <div class="axis" aria-hidden="true"><span id="chartStart"></span><span id="chartMiddle"></span><span id="chartEnd"></span></div>
             </div>
-            <div class="selected-day">
-              <div aria-live="polite" aria-atomic="true">
+            <div class="selected-day" id="selectedDay">
+              <div class="day-summary" aria-live="polite" aria-atomic="true">
                 <p id="dayTitle" class="day-title"></p>
                 <p id="dayDuration" class="day-duration"></p>
                 <p id="daySummary" class="muted"></p>
@@ -88,6 +88,7 @@
             <p id="liveSummary" class="muted" role="status">正在读取播放状态…</p>
           </div>
           <div id="activeRows" class="live-list" hidden></div>
+          <button id="liveToggle" class="expand-live" type="button" aria-controls="liveSessions" aria-haspopup="dialog" hidden><span></span> <span aria-hidden="true">→</span></button>
         </section>
         <section class="recent-panel" aria-labelledby="recentHeading">
           <div class="section-title"><h2 id="recentHeading">近期播放</h2><button id="more" type="button" class="inline-link">全部记录 <span aria-hidden="true">→</span></button></div>
@@ -109,7 +110,7 @@
         <label>状态<select id="status"><option value="">全部状态</option><option value="completed">已看完</option><option value="stopped">未看完（已结束）</option><option value="playing">播放中</option><option value="paused">已暂停</option><option value="stale">状态待确认</option></select></label>
         <label>起始日期<input id="from" type="date"></label>
         <label>结束日期<input id="to" type="date"></label>
-        <div class="filter-actions"><button class="action primary" type="submit">应用</button><button id="clearFilters" class="action" type="button">清除</button></div>
+        <div class="filter-actions"><button class="action primary" type="submit">应用</button><button id="clearFilters" class="action" type="button">清除全部筛选</button></div>
       </form>
       <div class="record-summary"><p id="total" class="muted" aria-live="polite"></p><div class="record-chips"><button id="dateFilter" class="filter-chip" type="button" hidden></button><button id="itemFilter" class="filter-chip" type="button" hidden></button></div></div>
       <div id="timeline"></div>
@@ -151,6 +152,34 @@
       </div>
     </footer>
   </main>
+  <dialog id="liveSessions" class="live-drawer" aria-labelledby="liveDrawerTitle">
+    <header class="live-drawer-head">
+      <div>
+        <h2 id="liveDrawerTitle">当前观看</h2>
+        <p id="liveDrawerSummary" class="muted"></p>
+      </div>
+      <button id="closeLiveDrawer" type="button" class="live-drawer-close" aria-label="关闭当前观看列表">×</button>
+    </header>
+    <div class="live-drawer-tools">
+      <label class="live-search">
+        <span class="live-search-mark" aria-hidden="true"></span>
+        <span class="sr-only">搜索用户、影片或播放设备</span>
+        <input id="liveSearch" type="search" placeholder="搜索用户、影片或设备" autocomplete="off">
+      </label>
+      <div class="live-filter-row">
+        <label class="live-user-filter">
+          <span class="sr-only">按用户筛选</span>
+          <select id="liveUserFilter" aria-label="按用户筛选"><option value="">全部用户</option></select>
+        </label>
+        <span id="liveResultCount" class="live-result-count"></span>
+      </div>
+    </div>
+    <div id="liveDrawerList" class="live-drawer-list" tabindex="0" aria-label="当前播放会话"></div>
+    <div id="liveDrawerEmpty" class="live-drawer-empty" role="status" hidden>
+      <strong>没有找到匹配的会话</strong>
+      <p>试试其他用户名、影片或设备。</p>
+    </div>
+  </dialog>
   <dialog id="detail" class="detail" aria-labelledby="detailTitle">
     <div class="dialog-head"><span>媒体详情</span><button id="closeDetail" class="inline-link" type="button" autofocus>关闭</button></div>
     <div id="detailContent"><h2 id="detailTitle">媒体详情</h2></div>

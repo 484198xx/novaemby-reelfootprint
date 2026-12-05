@@ -558,6 +558,9 @@ func (store *journal) captureNextEmby(id string, observation nextEmbyObservation
 	if sample.LimitMbps > 0 {
 		changed.LimitMbps = sample.LimitMbps
 	}
+	if sample.Speed != "" {
+		changed.Speed = sample.Speed
+	}
 	if sample.Source != "" {
 		changed.Source = sample.Source
 	}

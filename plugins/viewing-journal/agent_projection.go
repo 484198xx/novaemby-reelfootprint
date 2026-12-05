@@ -59,17 +59,18 @@ func projectAgentRead(name string, document any, secrets ...string) (any, bool) 
 }
 
 func agentSession(fields map[string]any, secrets ...string) map[string]any {
-	sessionID := agentSafeID(fields["session_id"], secrets...)
-	if !agentSessionID(sessionID) {
-		return nil
-	}
 	result := agentSelected(fields,
-		[]string{"item_name", "series_name", "item_type", "media_type", "user_name", "device_name", "client_name", "client", "season_name", "episode_title"},
-		[]string{"position_ticks", "run_time_ticks", "percentage", "index_number", "parent_index_number"},
+		[]string{"item_name", "series_name", "item_type", "media_type", "user_name", "device_name", "client_name", "client", "season_name", "episode_title", "playback_hint_title"},
+		[]string{"position_ticks", "run_time_ticks", "percentage", "index_number", "parent_index_number",
+			"playback_hint_percentage", "playback_hint_position_ticks", "playback_hint_duration_ticks"},
 		[]string{"is_paused", "is_virtual", "is_download", "is_over_limit", "is_hint_session"}, secrets...)
-	result["session_id"] = sessionID
-	if item := agentSafeID(fields["item_id"], secrets...); item != "" {
-		result["item_id"] = item
+	if sessionID := agentSafeID(fields["session_id"], secrets...); agentSessionID(sessionID) {
+		result["session_id"] = sessionID
+	}
+	for _, key := range []string{"item_id", "user_id"} {
+		if id := agentSafeID(fields[key], secrets...); id != "" {
+			result[key] = id
+		}
 	}
 	mediaInfo, _ := fields["media_info"].(map[string]any)
 	upstream := nextEmbySession{
@@ -79,6 +80,7 @@ func agentSession(fields map[string]any, secrets ...string) map[string]any {
 		AppVersion: agentJSONField(agentSafeText(fields["app_version"], secrets...)),
 		Bitrate:    agentJSONField(fields["bitrate_mbps"]),
 		Limit:      agentJSONField(fields["allocated_limit_mbps"]),
+		Speed:      agentJSONField(fields["speed"]),
 		MediaInfo:  agentJSONField(map[string]any{"bitrate_mbps": mediaInfo["bitrate_mbps"]}),
 	}
 	observed := upstream.observation()
@@ -99,6 +101,12 @@ func agentSession(fields map[string]any, secrets ...string) map[string]any {
 	}
 	if observed.playback.LimitMbps > 0 {
 		result["allocated_limit_mbps"] = observed.playback.LimitMbps
+	}
+	if observed.playback.Speed != "" {
+		result["speed"] = observed.playback.Speed
+	}
+	if len(result) == 0 {
+		return nil
 	}
 	return result
 }

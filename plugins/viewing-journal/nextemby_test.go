@@ -151,7 +151,7 @@ func TestNextEmbyObservationUsesVerifiedOptionalFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := nextEmbyObservation{city: "北京", playback: nextEmbyPlayback{
-		BitrateMbps: 24.75, LimitMbps: 80, Source: "P2P", Mode: "omni", AppVersion: "8.0.2 (beta)",
+		BitrateMbps: 24.75, LimitMbps: 80, Speed: "2000", Source: "P2P", Mode: "omni", AppVersion: "8.0.2 (beta)",
 	}}
 	if got := remote.observation(); got != want {
 		t.Fatalf("observation = %#v, want %#v", got, want)
@@ -161,6 +161,18 @@ func TestNextEmbyObservationUsesVerifiedOptionalFields(t *testing.T) {
 	}
 	if got := remote.observation().playback; got.BitrateMbps != 14.2 || got.Source != "" || got.Mode != "" || got.AppVersion != "" {
 		t.Fatalf("direct rate or source validation failed: %#v", got)
+	}
+}
+
+func TestNextEmbySpeedPreservesSafeValuesAndRejectsOtherData(t *testing.T) {
+	for raw, want := range map[string]string{
+		"2000": "2000", `"2.5 MB/s"`: "2.5 MB/s", `"0.5x"`: "0.5x", "0": "0",
+		"null": "", "true": "", `"NaN"`: "", `"https://private.example"`: "", `"203.0.113.1"`: "",
+		"1e13": "", "1e350": "",
+	} {
+		if got := nextEmbySpeed(json.RawMessage(raw)); got != want {
+			t.Errorf("nextEmbySpeed(%s) = %q, want %q", raw, got, want)
+		}
 	}
 }
 

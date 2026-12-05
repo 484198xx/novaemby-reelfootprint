@@ -76,6 +76,21 @@ func agentBoolean(value any) bool {
 	return ok
 }
 
+func agentSystemSettings(value any) bool {
+	fields, ok := value.(map[string]any)
+	if !ok {
+		return false
+	}
+	if len(fields) == 1 {
+		return agentBoolean(fields["enable_ip_lock"]) || agentBoolean(fields["disable_web_access"])
+	}
+	return len(fields) == 4 &&
+		agentBoolean(fields["fallback_on_fail"]) &&
+		agentBoolean(fields["fallback_for_guest"]) &&
+		agentBoolean(fields["fallback_small_file"]) &&
+		agentNonnegativeNumber(fields["fallback_small_file_size"])
+}
+
 func agentDate(value any) bool {
 	text, ok := value.(string)
 	if !ok {
@@ -92,6 +107,15 @@ func agentNonnegativeInt(value any) bool {
 	}
 	n, err := number.Int64()
 	return err == nil && n >= 0 && n <= math.MaxInt32
+}
+
+func agentNonnegativeNumber(value any) bool {
+	number, ok := value.(json.Number)
+	if !ok {
+		return false
+	}
+	n, err := number.Float64()
+	return err == nil && n >= 0 && !math.IsInf(n, 0)
 }
 
 func agentSessionID(value any) bool {
@@ -172,7 +196,7 @@ var agentOperations = map[string]agentOperation{
 		"proxy_url": {rule: agentText},
 	}},
 	"system-settings": {method: http.MethodPost, path: "api/system/settings", message: "NextEmby 已接受系统设置更新", schema: agentSchema{
-		"system": {rule: agentSchema{"enable_ip_lock": {rule: agentBoolean}}.accepts},
+		"system": {rule: agentSystemSettings},
 	}},
 	"restart": {method: http.MethodPost, path: "api/restart", message: "NextEmby 已接受重启请求", schema: agentSchema{}},
 }
@@ -251,6 +275,7 @@ func agentMethodNotAllowed(method string) *sdk.Response {
 func executeAgent(ctx context.Context, do nextEmbyRequest, config nextEmbyConfig, name string, operation agentOperation, input []byte) *sdk.Response {
 	path := operation.path
 	var body io.Reader
+	expectedCount := 0
 	if operation.method == http.MethodPost {
 		const maxAgentInput = 256 << 10
 		if len(input) > maxAgentInput {
@@ -263,6 +288,9 @@ func executeAgent(ctx context.Context, do nextEmbyRequest, config nextEmbyConfig
 		fields := document.(map[string]any)
 		if name == "user-settings" && len(fields) == 0 {
 			return failure(http.StatusBadRequest, "至少填写一项用户设置")
+		}
+		if name == "user-expiry" {
+			expectedCount = len(fields["users"].([]any))
 		}
 		if name == "session-kill" {
 			path += "/" + url.PathEscape(fields["session_id"].(string))
@@ -326,14 +354,14 @@ func executeAgent(ctx context.Context, do nextEmbyRequest, config nextEmbyConfig
 		return failure(http.StatusBadGateway, "无法读取 NextEmby 接口响应，请到 NextEmby 后台核对")
 	}
 	if operation.method == http.MethodPost && len(bytes.TrimSpace(raw)) == 0 {
-		return sdk.JSON(http.StatusOK, agentResponse{Data: map[string]any{}, Message: operation.message})
+		return agentMutationResult(name, operation.message, map[string]any{}, expectedCount)
 	}
 	document, err := parseAgentJSON(raw)
 	if err != nil || rejectedByAgent(document) {
 		return failure(http.StatusBadGateway, "NextEmby 接口未确认成功，请到 NextEmby 后台核对")
 	}
 	if operation.method == http.MethodPost {
-		return agentMutationResult(name, operation.message, document)
+		return agentMutationResult(name, operation.message, document, expectedCount)
 	}
 	projection, supported := projectAgentRead(name, document, config.secrets()...)
 	if !supported {
@@ -355,7 +383,7 @@ func rejectedByAgent(document any) bool {
 	}
 	switch status := fields["status"].(type) {
 	case string:
-		switch strings.ToLower(status) {
+		switch strings.ToLower(strings.TrimSpace(status)) {
 		case "error", "fail", "failed", "failure":
 			return true
 		}
@@ -366,24 +394,57 @@ func rejectedByAgent(document any) bool {
 	}
 	switch err := fields["error"].(type) {
 	case nil:
-		return false
 	case string:
-		return strings.TrimSpace(err) != ""
+		if strings.TrimSpace(err) != "" {
+			return true
+		}
 	case bool:
-		return err
+		if err {
+			return true
+		}
 	default:
 		return true
 	}
+	if agentReportedSuccess(fields) {
+		return false
+	}
+	switch detail := fields["detail"].(type) {
+	case string:
+		return strings.TrimSpace(detail) != ""
+	case []any:
+		return len(detail) > 0
+	case map[string]any:
+		return len(detail) > 0
+	default:
+		return false
+	}
 }
 
-func agentMutationResult(name, message string, document any) *sdk.Response {
+func agentReportedSuccess(fields map[string]any) bool {
+	success, _ := fields["success"].(bool)
+	status, _ := fields["status"].(string)
+	statusOK, _ := fields["status"].(bool)
+	return success || statusOK || strings.EqualFold(strings.TrimSpace(status), "success")
+}
+
+func agentMutationResult(name, message string, document any, expectedCount int) *sdk.Response {
 	fields, ok := document.(map[string]any)
 	if !ok {
 		return failure(http.StatusBadGateway, "无法确认 NextEmby 操作结果，请先到 NextEmby 后台核对")
 	}
+	switch name {
+	case "system-settings", "user-ban", "user-delete", "user-approve", "notification-test":
+		if !agentReportedSuccess(fields) {
+			return failure(http.StatusBadGateway, "NextEmby 未确认操作成功，请先到 NextEmby 后台核对")
+		}
+	}
 	data := make(map[string]any)
 	if count := fields["count"]; agentNonnegativeInt(count) {
 		data["count"] = count
+		if name == "user-expiry" {
+			updated := count.(json.Number).String()
+			message = "NextEmby 报告已更新 " + updated + " 个账号，本次提交 " + strconv.Itoa(expectedCount) + " 个"
+		}
 	}
 	if valid, ok := fields["valid"].(bool); ok {
 		data["valid"] = valid
