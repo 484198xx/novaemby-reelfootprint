@@ -1,13 +1,13 @@
 {
   "id": "viewing-journal",
-  "name": "观影档案",
-  "version": "0.2.22",
+  "name": "观影足迹",
+  "version": "0.2.23",
   "protocol": 1,
   "minServerVersion": "0.17.7",
   "description": "查看 NovaEmby 播放时间线、实时会话和观看趋势，可连接 NextEmby 查看账号流量及管理服务。",
   "author": "aicf",
-  "homepage": "https://github.com/484198xx/novaemby-watch-journal",
-  "page": { "title": "观影档案", "path": "/viewing-journal/", "icon": "history" },
+  "homepage": "https://github.com/484198xx/novaemby-reelfootprint",
+  "page": { "title": "观影足迹", "path": "/viewing-journal/", "icon": "history" },
   "entry": {
     "linux/amd64": "bin/viewing-journal-linux-amd64",
     "linux/arm64": "bin/viewing-journal-linux-arm64"
@@ -46,6 +46,7 @@
     { "method": "GET", "path": "/viewing-journal", "auth": "admin" },
     { "method": "GET", "path": "/viewing-journal/", "auth": "admin" },
     { "method": "GET", "path": "/viewing-journal/app.js", "auth": "admin" },
+    { "method": "GET", "path": "/viewing-journal/identity.js", "auth": "admin" },
     { "method": "GET", "path": "/viewing-journal/theme.js", "auth": "admin" },
     { "method": "GET", "path": "/viewing-journal/styles.css", "auth": "admin" },
     { "method": "GET", "path": "/viewing-journal/overview", "auth": "admin" },
@@ -55,6 +56,7 @@
     { "method": "GET", "path": "/viewing-journal/media/{id}", "auth": "admin" },
     { "method": "GET", "path": "/viewing-journal/art/{id}/{kind}", "auth": "admin" },
     { "method": "GET", "path": "/viewing-journal/nextemby", "auth": "admin" },
+    { "method": "GET", "path": "/viewing-journal/agent-avatar/{id}", "auth": "admin" },
     { "method": "GET", "path": "/viewing-journal/agent.js", "auth": "admin" },
     { "method": "GET", "path": "/viewing-journal/agent.css", "auth": "admin" },
     { "method": "GET", "path": "/viewing-journal/agent-api/{operation}", "auth": "admin" },

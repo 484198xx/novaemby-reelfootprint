@@ -1,3 +1,5 @@
+import { hydrateUserAvatars, nextEmbyAvatar, userAvatar } from "./identity.js";
+
 const byId = id => document.getElementById(id);
 const base = new URL(document.baseURI).pathname.replace(/\/$/, "");
 const escape = value => String(value ?? "").replace(/[&<>"']/g, character => ({
@@ -75,24 +77,6 @@ const seen = "IntersectionObserver" in window ? new IntersectionObserver(entries
 function artwork(record) {
   return `<span class="artwork" data-item="${escape(record.itemId)}" data-series="${escape(record.seriesId)}">
     <span class="film-mark" aria-hidden="true"></span></span>`;
-}
-
-function userAvatar(userId, userName) {
-  const id = pathID(userId);
-  const initial = Array.from(userName || "")[0] || "·";
-  const image = id ? `<img src="/Users/${id}/Images/Primary?maxWidth=96" alt="" loading="lazy" decoding="async">` : "";
-  return `<span class="live-user-avatar" aria-hidden="true"><span>${escape(initial)}</span>${image}</span>`;
-}
-
-function hydrateUserAvatars(root) {
-  for (const avatar of root.querySelectorAll(".live-user-avatar")) {
-    const image = avatar.querySelector("img");
-    if (!image || image.dataset.hydrated) continue;
-    image.dataset.hydrated = "";
-    image.addEventListener("load", () => avatar.classList.add("has-image"), { once: true });
-    image.addEventListener("error", () => image.remove(), { once: true });
-    if (image.complete && image.naturalWidth) avatar.classList.add("has-image");
-  }
 }
 
 function imagePath(id, type, tag, width) {
@@ -290,12 +274,11 @@ function filmRow(record, recent, live = false) {
   const date = fmtDate(record.startedAt, "short");
   const clock = fmtDate(record.startedAt, "clock");
   const title = filmTitle(record);
+  const userName = record.userName || record.userId || "未知用户";
   const meta = live
-    ? [record.userName || record.userId, record.device, record.client].filter(Boolean).join(" · ")
-    : [kinds[record.kind] || "视频", record.userName, !recent && record.device].filter(Boolean).join(" · ");
-  const metaMarkup = live
-    ? `<small class="live-identity">${userAvatar(record.userId, record.userName || record.userId || "未知用户")}<span>${escape(meta)}</span></small>`
-    : `<small>${escape(meta)}</small>`;
+    ? [userName, record.device, record.client].filter(Boolean).join(" · ")
+    : [userName, kinds[record.kind] || "视频", !recent && record.device].filter(Boolean).join(" · ");
+  const metaMarkup = `<small class="user-identity film-user">${userAvatar(userName, record.userId)}<span>${escape(meta)}</span></small>`;
   const liveNetwork = live ? liveNetworkMarkup(record) : "";
   const city = record.playbackCity ? `<small class="film-city">${escape(record.playbackCity)}</small>` : "";
   const percent = live || recent ? playbackPercent(record) : null;
@@ -475,6 +458,7 @@ function chart(daily) {
 let shown = new Map();
 let liveShown = new Map(), liveRequest, liveUser, liveMarkup;
 const compactLive = matchMedia("(max-width: 760px)");
+const liveFilmInfo = new WeakMap();
 let liveDrawerMarkup = "", liveDrawerUsersMarkup = "";
 
 function showLive(rows, message) {
@@ -507,6 +491,8 @@ function renderLiveList(rows = [...liveShown.values()]) {
   let cursor = host.firstElementChild;
   for (const next of Array.from(template.content.children)) {
     const row = previous.get(next.dataset.record) || next;
+    const nextInfo = next.querySelector(".film-info");
+    const infoMarkup = nextInfo.innerHTML;
     if (row !== next) {
       const cover = row.querySelector(".artwork");
       const nextCover = next.querySelector(".artwork");
@@ -514,12 +500,21 @@ function renderLiveList(rows = [...liveShown.values()]) {
         seen?.unobserve(cover);
         cover.replaceWith(nextCover);
       }
-      for (const selector of [".film-info", ".film-state"]) {
-        const field = row.querySelector(selector);
-        const updated = next.querySelector(selector);
-        if (!field.isEqualNode(updated)) field.replaceWith(updated);
+      if (liveFilmInfo.get(row) !== infoMarkup) {
+        const info = row.querySelector(".film-info");
+        const avatar = info.querySelector(".user-avatar");
+        const nextAvatar = nextInfo.querySelector(".user-avatar");
+        if (avatar.dataset.avatarId === nextAvatar.dataset.avatarId &&
+            avatar.firstElementChild.textContent === nextAvatar.firstElementChild.textContent) {
+          nextAvatar.replaceWith(avatar);
+        }
+        info.replaceWith(nextInfo);
       }
+      const currentState = row.querySelector(".film-state");
+      const nextState = next.querySelector(".film-state");
+      if (!currentState.isEqualNode(nextState)) currentState.replaceWith(nextState);
     }
+    liveFilmInfo.set(row, infoMarkup);
     previous.delete(row.dataset.record);
     if (row !== cursor) host.insertBefore(row, cursor);
     cursor = row.nextElementSibling;
@@ -609,7 +604,7 @@ function renderLiveDrawer() {
     const items = group.rows.map(liveDrawerSession).join("");
     return `<section class="live-user-group">
       <div class="live-group-heading">
-        ${userAvatar(group.userId, group.name)}
+        ${userAvatar(group.name, group.userId)}
         <span class="live-group-name">${escape(group.name)}</span>
         <span class="live-group-count">${group.rows.length} 个会话</span>
       </div>
@@ -751,7 +746,7 @@ function renderAccountTraffic() {
   const query = byId("trafficQuery").value.trim().toLocaleLowerCase("zh-CN");
   const rows = accountRows().map(user => {
     const value = user.stats?.[accountTraffic.period];
-    return { username: user.username, amount: Number.isFinite(value) && value >= 0 ? value : null };
+    return { ...user, amount: Number.isFinite(value) && value >= 0 ? value : null };
   });
   const reported = rows.filter(row => row.amount !== null);
   const sum = reported.reduce((total, row) => total + row.amount, 0);
@@ -763,13 +758,14 @@ function renderAccountTraffic() {
   const list = byId("trafficRows");
   const focused = list.contains(document.activeElement) ? document.activeElement.dataset.account : null;
   list.innerHTML = shown.map(row => `<tr>
-    <th scope="row"><button class="inline-link usage-account" type="button" data-account="${escape(row.username)}">${escape(row.username)}</button></th>
+    <th scope="row"><button class="inline-link usage-account user-identity" type="button" data-account="${escape(row.username)}">${nextEmbyAvatar(row.username, row.emby_id, row.avatar_version)}<span>${escape(row.username)}</span></button></th>
     <td class="usage-comparison">${row.amount !== null && peak > 0 ? `<meter class="usage-meter" aria-hidden="true" min="0" max="${peak}" value="${row.amount}"></meter>` : ""}</td>
     <td class="usage-value${row.amount === null ? " muted" : ""}">${escape(accountAmount(row.amount))}</td></tr>`).join("");
   if (focused) Array.from(list.querySelectorAll("button")).find(button => button.dataset.account === focused)?.focus({ preventScroll: true });
   const empty = byId("trafficEmptyList");
   empty.hidden = shown.length > 0;
   empty.textContent = query ? "没有找到匹配的账号。" : "当前没有账号记录。";
+  hydrateUserAvatars(list);
 }
 
 function trafficNotice(text) {
@@ -788,7 +784,7 @@ async function loadAccountTraffic(signal) {
     byId("trafficEmptyList").hidden = true;
     byId("accountTrafficTime").hidden = true;
     byId("accountTrafficTime").removeAttribute("datetime");
-    trafficNotice("在观影档案的插件设置中填写 NextEmby 服务地址、管理员用户名和密码，再点刷新。");
+    trafficNotice("在观影足迹的插件设置中填写 NextEmby 服务地址、管理员用户名和密码，再点刷新。");
     return;
   }
   const { data } = await json(`${base}/agent-api/users-list`, signal, 14000);
@@ -819,7 +815,7 @@ async function loadAccountTraffic(signal) {
 function showAccountProfile(username) {
   const user = accountRows().find(account => account.username === username);
   if (!user) return;
-  byId("trafficProfileTitle").textContent = user.username;
+  byId("trafficProfileTitle").innerHTML = `${nextEmbyAvatar(user.username, user.emby_id, user.avatar_version)}<span>${escape(user.username)}</span>`;
   byId("trafficProfileRemark").textContent = user.remark || "";
   byId("trafficProfileRemark").hidden = !user.remark;
   const rows = Object.entries(accountPeriods).map(([key, label]) => [label, accountAmount(user.stats?.[key])]);
@@ -827,6 +823,7 @@ function showAccountProfile(username) {
   byId("trafficProfileFields").innerHTML = rows.map(([label, value]) =>
     `<div><dt>${label}</dt><dd>${escape(value)}</dd></div>`).join("");
   byId("trafficProfile").showModal();
+  hydrateUserAvatars(byId("trafficProfile"));
   byId("trafficProfile").querySelector(".traffic-profile-content").scrollTop = 0;
 }
 
@@ -937,7 +934,8 @@ function detailMarkup(record, media, unavailable) {
   const title = media?.name || record.title || "未命名内容";
   const tags = [kinds[media?.type || record.kind] || "视频", media?.year, media?.seriesName,
     media?.seasonNumber != null && media?.episodeNumber != null ? `S${media.seasonNumber} E${media.episodeNumber}` : ""].filter(Boolean);
-  const fields = [["观看用户", record.userName], ["播放设备", [record.device, record.client].filter(Boolean).join(" · ")],
+  const userName = record.userName || record.userId || "未知用户";
+  const fields = [["播放设备", [record.device, record.client].filter(Boolean).join(" · ")],
     ["播放时间", `${fmtDate(record.startedAt, "day")} ${fmtDate(record.startedAt, "clock")}`],
     ["片长", media?.runtimeTicks > 0 ? duration(media.runtimeTicks / 1e7) : ""], ["会话时长", duration(record.durationSeconds)]].filter(([, value]) => value);
   const network = playbackNetwork(record);
@@ -950,7 +948,7 @@ function detailMarkup(record, media, unavailable) {
     <p class="muted">${escape(tags.join(" · "))}</p>${media?.originalTitle && media.originalTitle !== title ? `<p class="original">${escape(media.originalTitle)}</p>` : ""}</div></div>
     <p class="playback"><span>${status || "—"}</span>${progressMarkup(record)}</p>
     ${network.length || showTraffic ? `<section class="detail-network" aria-labelledby="detailNetworkTitle"><h3 id="detailNetworkTitle">NextEmby 播放信息</h3><dl class="detail-fields">${fieldMarkup(network)}${trafficField}</dl></section>` : ""}
-    <dl class="detail-fields">${fieldMarkup(fields)}</dl>
+    <dl class="detail-fields"><div><dt>观看用户</dt><dd><span class="user-identity detail-user">${userAvatar(userName, record.userId)}<span>${escape(userName)}</span></span></dd></div>${fieldMarkup(fields)}</dl>
     ${media?.overview?.trim() ? `<details class="detail-synopsis"><summary>剧情简介</summary><p class="synopsis">${escape(media.overview)}</p></details>` : ""}
     ${unavailable ? '<p class="detail-note">暂时无法读取媒体资料，当前显示播放时保存的信息。</p>' : ""}`;
 }

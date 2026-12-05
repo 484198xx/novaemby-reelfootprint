@@ -72,6 +72,9 @@ func agentSession(fields map[string]any, secrets ...string) map[string]any {
 			result[key] = id
 		}
 	}
+	if version := agentAvatarVersion(fields["avatar_version"]); version != "" {
+		result["avatar_version"] = version
+	}
 	mediaInfo, _ := fields["media_info"].(map[string]any)
 	upstream := nextEmbySession{
 		Location:   agentSafeText(fields["location"], secrets...),
@@ -144,6 +147,12 @@ func agentUsers(outer map[string]any, secrets ...string) (agentUserList, bool) {
 			nil,
 			[]string{"is_banned", "is_disabled", "is_expired", "is_temporary", "is_valid", "is_captain"}, secrets...)
 		row["username"] = username
+		if id := agentSafeID(account["emby_id"], secrets...); validIdentifier(id) {
+			row["emby_id"] = id
+		}
+		if version := agentAvatarVersion(account["avatar_version"]); version != "" {
+			row["avatar_version"] = version
+		}
 		if stats, ok := account["stats"].(map[string]any); ok {
 			allowed := agentSelected(stats,
 				[]string{"dur_1d_str", "dur_30d_str", "traf_1d_str", "traf_7d_str", "traf_30d_str", "last_active"},

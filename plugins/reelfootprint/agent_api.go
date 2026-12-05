@@ -249,7 +249,7 @@ func (app *application) agentAPI(host *sdk.Host, request *sdk.Request) *sdk.Resp
 	}
 	run := app.state.Load()
 	if run == nil {
-		return failure(http.StatusServiceUnavailable, "观影档案正在启动")
+		return failure(http.StatusServiceUnavailable, "观影足迹正在启动")
 	}
 	parent := request.Context
 	if parent == nil {

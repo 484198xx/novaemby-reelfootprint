@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="color-scheme" content="dark light">
   <meta name="theme-color" content="#15181e">
-  <title>NextEmby 管理 · 观影档案</title>
+  <title>NextEmby 管理 · 观影足迹</title>
   <script src="./theme.js"></script>
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./agent.css">
@@ -14,7 +14,7 @@
   <a class="skip" id="skip" href="#agentMain">跳到内容</a>
   <header class="header">
     <div class="frame header-inner agent-header">
-      <a class="brand" href="./?return=nextemby"><span class="film-mark" aria-hidden="true"></span><span>观影档案<small>NovaEmby</small></span></a>
+      <a class="brand" href="./?return=nextemby"><span class="film-mark" aria-hidden="true"></span><span>观影足迹<small>NovaEmby</small></span></a>
       <nav class="agent-breadcrumb" aria-label="档案导航">
         <a href="./?return=nextemby">观看记录</a><span aria-hidden="true">/</span><span aria-current="page">NextEmby</span>
       </nav>
@@ -29,7 +29,7 @@
       <h1>NextEmby 管理</h1>
       <p id="agentConnection" class="agent-connection" role="status">正在读取配置</p>
     </div>
-    <p id="setupNotice" class="agent-notice" hidden>请在 NovaEmby 的观影档案插件配置中填写 NextEmby 服务地址、管理员用户名和密码。保存后刷新本页。</p>
+    <p id="setupNotice" class="agent-notice" hidden>请在 NovaEmby 的观影足迹插件配置中填写 NextEmby 服务地址、管理员用户名和密码。保存后刷新本页。</p>
     <p id="agentResult" class="agent-notice" role="status" hidden></p>
     <p id="agentError" class="agent-notice agent-error" role="alert" hidden></p>
     <div class="agent-tabs" role="tablist" aria-label="NextEmby 管理模块">
@@ -139,7 +139,7 @@
     <footer class="footer agent-footer" id="agentFooter" hidden><a href="./nextemby" target="_blank" rel="noopener">在新窗口打开</a></footer>
   </main>
   <dialog class="detail agent-dialog" id="userDetailDialog" aria-labelledby="userDetailTitle">
-    <div class="dialog-head agent-dialog-head"><h2 id="userDetailTitle">用户档案</h2><button id="closeUserDetail" type="button" class="agent-text" aria-label="关闭用户档案" autofocus>关闭</button></div>
+    <div class="dialog-head agent-dialog-head"><h2 id="userDetailTitle" class="user-identity">用户档案</h2><button id="closeUserDetail" type="button" class="agent-text" aria-label="关闭用户档案" autofocus>关闭</button></div>
     <div class="agent-dialog-body" id="userDetailBody"></div>
   </dialog>
   <dialog class="detail agent-dialog" id="operationDialog" aria-labelledby="operationTitle">

@@ -1,3 +1,5 @@
+import { hydrateUserAvatars, nextEmbyAvatar } from "./identity.js";
+
 const byId = id => document.getElementById(id);
 const escape = value => String(value ?? "").replace(/[&<>"']/g, character => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -197,9 +199,11 @@ function sessionProgress(session) {
 
 function renderSessions(sessions) {
   const rows = Array.isArray(sessions) ? sessions : [];
+  const region = byId("agentSessions");
   byId("sessionCount").textContent = `NextEmby · ${number.format(rows.length)} 个会话`;
-  byId("agentSessions").innerHTML = rows.length ? table("sessions", "sessionsHeading", ["观看用户 / 媒体", "设备 / 客户端", "播放地 / 线路", "网络信息", "状态 / 进度", "操作"], rows.map(session => {
+  region.innerHTML = rows.length ? table("sessions", "sessionsHeading", ["观看用户 / 媒体", "设备 / 客户端", "播放地 / 线路", "网络信息", "状态 / 进度", "操作"], rows.map(session => {
     const id = valueText(session.session_id);
+    const userName = session.user_name || session.user_id || "未知用户";
     const client = [session.client_name || session.client, session.app_version].map(valueText).filter(Boolean).join(" · ");
     const title = session.playback_hint_title || session.item_name || session.item_id;
     const media = [...new Set([session.series_name, title, session.episode_title].filter(Boolean))].join(" · ");
@@ -208,7 +212,7 @@ function renderSessions(sessions) {
     const route = [session.playback_mode === "omni" ? "NextFind 超维" : "", sessionSources[session.source_tag]].filter(Boolean).join(" · ");
     const rates = [["码率", mbps(session.bitrate_mbps)], ["CDN 限速", mbps(session.allocated_limit_mbps)], ["速度", valueText(session.speed)]]
       .filter(([, value]) => value).map(([label, value]) => `<div><dt>${label}</dt><dd>${escape(value)}</dd></div>`).join("");
-    return `<tr role="row"><td role="cell" data-label="观看用户 / 媒体"><strong>${show(session.user_name || session.user_id)}</strong><small>${show(media)}</small></td>
+    return `<tr role="row"><td role="cell" data-label="观看用户 / 媒体"><span class="user-identity agent-user">${nextEmbyAvatar(userName, session.user_id, session.avatar_version)}<strong>${show(userName)}</strong></span><small>${show(media)}</small></td>
       <td role="cell" data-label="设备 / 客户端">${show(session.device_name)}${client ? `<small>${escape(client)}</small>` : ""}</td>
       <td role="cell" data-label="播放地 / 线路">${show(session.location)}${route ? `<small>${escape(route)}</small>` : ""}</td>
       <td role="cell" data-label="网络信息">${rates ? `<dl class="agent-session-rates">${rates}</dl>` : "—"}</td>
@@ -216,6 +220,7 @@ function renderSessions(sessions) {
         ${session.is_over_limit ? '<small class="agent-danger">超限</small>' : ""}</td>
       <td role="cell" class="agent-col-action">${id ? `<button class="agent-text agent-danger" type="button" data-operation="session-kill" data-session="${escape(id)}" aria-label="踢出 ${escape(session.user_name || id)} 的会话">踢出会话</button>` : "—"}</td></tr>`;
   }).join("")) : "";
+  hydrateUserAvatars(region);
   setOperations();
   return rows.length ? "" : "当前没有活跃会话。";
 }
@@ -243,13 +248,14 @@ function renderUsers(data) {
     const name = valueText(user.username);
     const saved = savedRemark?.username === name && savedRemark.remark === (user.remark || "");
     return `<tr role="row"><td role="cell" class="agent-col-check"><label class="agent-check"><input type="checkbox" data-username="${escape(name)}" aria-label="选择 ${escape(name)}"${page.selectedUsers.has(name) ? " checked" : ""}></label></td>
-      <td role="cell" data-label="用户名"><strong>${show(name)}</strong></td><td role="cell" data-label="备注" class="agent-user-remark"><span>${show(user.remark)}</span>${saved ? '<small class="agent-remark-saved">已保存</small>' : ""}</td>
+      <td role="cell" data-label="用户名"><span class="user-identity agent-user">${nextEmbyAvatar(name, user.emby_id, user.avatar_version)}<strong>${show(name)}</strong></span></td><td role="cell" data-label="备注" class="agent-user-remark"><span>${show(user.remark)}</span>${saved ? '<small class="agent-remark-saved">已保存</small>' : ""}</td>
       <td role="cell" data-label="到期日">${show(user.expiry_date)}</td><td role="cell" data-label="访问状态">${show(accessState(user))}</td>
       <td role="cell" class="agent-col-action"><div class="agent-user-actions">
         <button class="agent-text" type="button" data-operation="user-remark" data-username="${escape(name)}" aria-label="修改 ${escape(name)} 的备注">改备注</button>
         <button class="agent-text" type="button" data-user-detail="${escape(name)}" aria-label="查看 ${escape(name)} 的档案">查看档案</button>
       </div></td></tr>`;
   }).join("")) : "";
+  hydrateUserAvatars(region);
   setOperations();
   if (focused) {
     const key = focused.hasAttribute("data-user-detail") ? "data-user-detail" : "data-username";
@@ -298,13 +304,14 @@ function userProfile(username) {
   const totals = pairs([["近 24 小时记录数", stats?.count_24h], ["近 24 小时时长", stats?.dur_1d_str],
     ["近 30 天记录数", stats?.count_30d], ["近 30 天时长", stats?.dur_30d_str]]);
   const trafficNotice = page.data["users-list"]?.trafficAvailable === false;
-  byId("userDetailTitle").textContent = user.username;
+  byId("userDetailTitle").innerHTML = `${nextEmbyAvatar(user.username, user.emby_id, user.avatar_version)}<span>${escape(user.username)}</span>`;
   byId("userDetailBody").innerHTML = `<dl class="agent-profile">${details}</dl>
     ${traffic || trafficNotice ? `<h3 class="agent-profile-heading">账号流量</h3>
       ${traffic ? `<dl class="agent-profile">${traffic}</dl>` : ""}
       ${trafficNotice ? '<p class="agent-empty">暂时无法读取管理员流量统计。</p>' : ""}` : ""}
     ${totals ? `<h3 class="agent-profile-heading">账号活动汇总</h3><dl class="agent-profile">${totals}</dl>` : ""}`;
   profile.showModal();
+  hydrateUserAvatars(profile);
   byId("userDetailBody").scrollTop = 0;
 }
 
