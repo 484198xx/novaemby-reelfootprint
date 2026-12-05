@@ -7,8 +7,22 @@
       "name": "观影档案",
       "description": "查看 NovaEmby 播放时间线、实时会话和观看趋势，可连接 NextEmby 查看账号流量及管理服务。",
       "author": "aicf",
-      "homepage": "https://github.com/484198xx/novaemby-viewing-journal",
+      "homepage": "https://github.com/484198xx/novaemby-watch-journal",
       "versions": [
+        {
+          "version": "0.2.22",
+          "protocol": 1,
+          "minServerVersion": "0.17.7",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "url": "https://github.com/484198xx/novaemby-watch-journal/releases/download/viewing-journal-v0.2.22/viewing-journal-0.2.22.zip",
+          "sha256": "3b8e995734aca2fa1520d45306e53699093a3b9a89508cdc9a5196718cee77fd",
+          "size": 5596799,
+          "changelog": "## 更新内容\n\n这次汇总了自 0.2.15 以来的改动。\n\n- **桌面概况**：近期播放固定在右栏，当前观看的进度更醒目。较矮的笔记本视口能更早看到播放列表。\n- **手机概况**：统计改为两行展示，日期、当天数据和查看记录集中在同一区域。近期播放给长片名留出了更多空间。\n- **当前观看**：支持用户头像。多人播放时可按用户查看、搜索与筛选会话。码率和 CDN 限速分开展示，上游提供速度时单独显示。\n- **NextEmby 管理**：会话列表补齐线路与进度，系统页增加浏览器媒体库访问限制和回源设置，批量修改到期日会反馈实际更新人数。",
+          "releasedAt": 1796472609
+        },
         {
           "version": "0.2.15",
           "protocol": 1,
