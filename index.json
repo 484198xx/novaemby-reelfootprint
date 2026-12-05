@@ -1,14 +1,28 @@
 {
   "formatVersion": 1,
-  "name": "观影档案 · aicf",
+  "name": "观影足迹 · aicf",
   "plugins": [
     {
       "id": "viewing-journal",
-      "name": "观影档案",
+      "name": "观影足迹",
       "description": "查看 NovaEmby 播放时间线、实时会话和观看趋势，可连接 NextEmby 查看账号流量及管理服务。",
       "author": "aicf",
       "homepage": "https://github.com/484198xx/novaemby-reelfootprint",
       "versions": [
+        {
+          "version": "0.2.23",
+          "protocol": 1,
+          "minServerVersion": "0.17.7",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "url": "https://github.com/484198xx/novaemby-reelfootprint/releases/download/reelfootprint-v0.2.23/reelfootprint-0.2.23.zip",
+          "sha256": "77e13a11c235bd83312bdbb1372a0418fc0b99e597e953cbb2fb689afaf96a1b",
+          "size": 5609456,
+          "changelog": "## 更新内容\n\n- 当前观看、近期播放、时间线和播放详情使用 NovaEmby 的原生用户头像接口。\n- 账号流量和 NextEmby 管理页的会话、账号列表与账号档案显示对应的 NextEmby 头像。未设置头像或图片无法加载时显示用户名首字。\n- 插件菜单和页面统一使用「观影足迹」，安装包及源码目录采用 ReelFootprint 命名。沿用插件 ID `viewing-journal`，支持保留配置和播放记录直接升级。",
+          "releasedAt": 1796474546
+        },
         {
           "version": "0.2.22",
           "protocol": 1,
