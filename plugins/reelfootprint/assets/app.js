@@ -263,11 +263,11 @@ function filmTraffic(record) {
   if (amount) {
     const basis = trafficBasis(record.trafficEstimateSource);
     const pending = record.trafficStatus === "pending" ? " · 待结算" : "";
-    return `<span class="film-traffic"><b>约 ${escape(amount)}</b> <span class="traffic-basis">${basis.label}${pending}</span></span>`;
+    return `<span class="film-traffic" title="${escape(playbackTrafficText(record))}"><b>约 ${escape(amount)}</b> <span class="traffic-basis">${basis.label}${pending}</span></span>`;
   }
   if (!state.nextEmbyConfigured && !record.trafficStatus) return "";
-  const status = record.trafficStatus === "pending" ? "流量结算中" : "无流量估算";
-  return `<span class="film-traffic">${status}</span>`;
+  const status = record.trafficStatus === "pending" ? "流量结算中" : "未估算流量";
+  return `<span class="film-traffic film-traffic-missing" title="${escape(playbackTrafficText(record))}">${status}</span>`;
 }
 
 function filmRow(record, recent, live = false) {
@@ -281,15 +281,17 @@ function filmRow(record, recent, live = false) {
   const metaMarkup = `<small class="user-identity film-user">${userAvatar(userName, record.userId)}<span>${escape(meta)}</span></small>`;
   const liveNetwork = live ? liveNetworkMarkup(record) : "";
   const city = record.playbackCity ? `<small class="film-city">${escape(record.playbackCity)}</small>` : "";
-  const percent = live || recent ? playbackPercent(record) : null;
-  const percentage = percent === null ? "" : `<span class="film-percent"><span class="sr-only">播放进度 </span>${percent}%</span>`;
+  const percent = playbackPercent(record);
+  const percentage = percent === null ? "" : live || recent
+    ? `<span class="film-percent"><span class="sr-only">播放进度 </span>${percent}%</span>`
+    : `<small class="timeline-progress">${progressMarkup(record)}</small>`;
   const elapsed = !recent && !live ? `<small>${duration(record.durationSeconds)}</small>` : "";
   return `<button type="button" class="film-row" data-record="${escape(record.id)}">
     ${artwork(record)}
     <span class="film-info"><strong>${escape(title)}</strong>${metaMarkup}${city}${liveNetwork}</span>
     <span class="film-facts">
       ${live ? "" : `<span class="film-time"><time datetime="${escape(record.startedAt)}">${clock}</time>${recent ? `<small>${date}</small>` : ""}</span>`}
-      <span class="film-state"${live ? ` data-state="${escape(record.state)}"` : ""}>${recent ? percentage : ""}<span class="film-status">${states[record.state] || "—"}</span>${live ? percentage : elapsed + filmTraffic(record)}</span>
+      <span class="film-state"${live ? ` data-state="${escape(record.state)}"` : ""}><span class="film-status">${states[record.state] || "—"}</span>${live || recent ? percentage : elapsed + percentage + filmTraffic(record)}</span>
     </span>
     <span class="row-arrow" aria-hidden="true">→</span>
   </button>`;
@@ -466,6 +468,7 @@ function showLive(rows, message) {
   const summary = message || (rows.length ? `${users} 位用户 · ${rows.length} 个会话` : "当前没有活跃播放");
   const label = byId("liveSummary");
   if (label.textContent !== summary) label.textContent = summary;
+  byId("liveCollapse").hidden = rows.length === 0;
   liveShown = new Map(rows.map(row => [row.id, row]));
   renderLiveList(rows);
   if (byId("liveSessions").open) renderLiveDrawer();
@@ -681,7 +684,7 @@ async function refreshLive() {
 }
 
 function renderOverview(data) {
-  const recent = (data.recent || []).slice(0, 5);
+  const recent = (data.recent || []).slice(0, matchMedia("(max-width: 580px)").matches ? 3 : 5);
   shown = new Map(recent.map(record => [record.id, record]));
   const list = byId("recent");
   replaceArtList(list, recent.map(record => filmRow(record, true)).join("") || '<p class="no-recent">这段时间还没有历史播放记录。</p>');
@@ -724,7 +727,7 @@ function renderRecords(data) {
 }
 
 const accountPeriods = { traf_1d: "近 24 小时", traf_30d: "近 30 天" };
-const accountTraffic = { period: "traf_1d", data: null };
+const accountTraffic = { period: "traf_1d", sort: "usage-desc", data: null };
 const accountNames = new Intl.Collator("zh-CN", { numeric: true });
 const accountNumbers = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
 const accountStamp = new Intl.DateTimeFormat("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -754,7 +757,13 @@ function renderAccountTraffic() {
   byId("trafficTotal").textContent = reported.length ? accountAmount(sum) : "—";
   byId("trafficCoverage").textContent = `${number.format(reported.length)} / ${number.format(Math.max(rows.length, data.total || 0))} 个`;
   const shown = rows.filter(row => row.username.toLocaleLowerCase("zh-CN").includes(query))
-    .sort((a, b) => (b.amount ?? -1) - (a.amount ?? -1) || accountNames.compare(a.username, b.username));
+    .sort((a, b) => {
+      if (accountTraffic.sort === "name") return accountNames.compare(a.username, b.username);
+      if (a.amount === null) return b.amount === null ? accountNames.compare(a.username, b.username) : 1;
+      if (b.amount === null) return -1;
+      const direction = accountTraffic.sort === "usage-asc" ? 1 : -1;
+      return direction * (a.amount - b.amount) || accountNames.compare(a.username, b.username);
+    });
   const list = byId("trafficRows");
   const focused = list.contains(document.activeElement) ? document.activeElement.dataset.account : null;
   list.innerHTML = shown.map(row => `<tr>
@@ -1052,7 +1061,7 @@ function saveJournalReturn(event) {
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   const { screen, days, user, page, filters, itemName } = state;
   const snapshot = { screen, days, user, page, filters, itemName, trendMetric, pickedTrendDate,
-    trafficPeriod: accountTraffic.period, trafficQuery: byId("trafficQuery").value,
+    trafficPeriod: accountTraffic.period, trafficSort: accountTraffic.sort, trafficQuery: byId("trafficQuery").value,
     filtersOpen: !byId("filters").hidden, scrollY: window.scrollY };
   try { sessionStorage.setItem(returnKey, JSON.stringify(snapshot)); } catch {}
   try { history.replaceState({ ...history.state, [returnKey]: snapshot }, ""); } catch {}
@@ -1101,7 +1110,9 @@ function restoreJournalReturn() {
     button.setAttribute("aria-pressed", String(button.dataset.metric === trendMetric));
   }
   accountTraffic.period = Object.hasOwn(accountPeriods, snapshot.trafficPeriod) ? snapshot.trafficPeriod : "traf_1d";
+  accountTraffic.sort = ["usage-desc", "usage-asc", "name"].includes(snapshot.trafficSort) ? snapshot.trafficSort : "usage-desc";
   byId("trafficQuery").value = typeof snapshot.trafficQuery === "string" ? snapshot.trafficQuery.slice(0, 150) : "";
+  byId("trafficSort").value = accountTraffic.sort;
   for (const button of byId("trafficPeriod").querySelectorAll("button")) {
     button.setAttribute("aria-pressed", String(button.dataset.period === accountTraffic.period));
   }
@@ -1117,6 +1128,26 @@ function bind() {
   byId("theme").addEventListener("click", () => requestAnimationFrame(drawTrafficLine));
   new ResizeObserver(drawTrafficLine).observe(byId("chart"));
   const phoneOverview = matchMedia("(max-width: 580px)");
+  let liveCollapseWasChanged = false;
+  const setLiveExpanded = expanded => {
+    const panel = document.querySelector(".live-panel");
+    panel.toggleAttribute("data-live-expanded", expanded);
+    byId("liveCollapse").setAttribute("aria-expanded", String(expanded));
+    byId("liveCollapse").textContent = expanded ? "收起" : "展开";
+    byId("liveCollapse").setAttribute("aria-label", `${expanded ? "收起" : "展开"}当前观看列表`);
+  };
+  setLiveExpanded(!phoneOverview.matches);
+  phoneOverview.addEventListener("change", event => {
+    if (!liveCollapseWasChanged) setLiveExpanded(!event.matches);
+    if (state.screen === "overview" && state.rendered.has("overview")) {
+      load();
+      refreshLive();
+    }
+  });
+  byId("liveCollapse").onclick = () => {
+    liveCollapseWasChanged = true;
+    setLiveExpanded(byId("liveCollapse").getAttribute("aria-expanded") !== "true");
+  };
   const dateControl = byId("chartDateControl");
   const dateInput = byId("chartDate");
   const trendCaption = byId("chartHint").parentElement;
@@ -1157,6 +1188,10 @@ function bind() {
     renderAccountTraffic();
   };
   byId("trafficQuery").oninput = renderAccountTraffic;
+  byId("trafficSort").onchange = event => {
+    accountTraffic.sort = event.target.value;
+    renderAccountTraffic();
+  };
   byId("trafficRows").onclick = event => {
     const username = event.target.closest("[data-account]")?.dataset.account;
     if (username) showAccountProfile(username);

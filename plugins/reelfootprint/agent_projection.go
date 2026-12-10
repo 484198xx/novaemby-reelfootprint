@@ -144,7 +144,7 @@ func agentUsers(outer map[string]any, secrets ...string) (agentUserList, bool) {
 		account := accounts[username].(map[string]any)
 		row := agentSelected(account,
 			[]string{"remark", "expiry_date", "add_date", "template"},
-			nil,
+			[]string{"max_concurrent"},
 			[]string{"is_banned", "is_disabled", "is_expired", "is_temporary", "is_valid", "is_captain"}, secrets...)
 		row["username"] = username
 		if id := agentSafeID(account["emby_id"], secrets...); validIdentifier(id) {

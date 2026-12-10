@@ -13,7 +13,8 @@ import (
 )
 
 type application struct {
-	state atomic.Pointer[journalRuntime]
+	state   atomic.Pointer[journalRuntime]
+	release pluginReleaseChecker
 }
 
 type journalRuntime struct {

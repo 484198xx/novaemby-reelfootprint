@@ -42,3 +42,24 @@ func TestAgentSessionProjectionPreservesDisplayDataWithoutActionID(t *testing.T)
 		t.Fatalf("got %#v, want %#v", projected, want)
 	}
 }
+
+func TestAgentUserProjectionIncludesConcurrentLimitWithoutSensitiveFields(t *testing.T) {
+	document, err := parseAgentJSON([]byte(`{"data":{"Ada":{"max_concurrent":3,"remark":"Family room","password":"private","cookies":"private-cookie"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	projected, ok := projectAgentRead("users-list", document, "private-cookie")
+	if !ok {
+		t.Fatal("user list response was rejected")
+	}
+	users, ok := projected.(agentUserList)
+	if !ok || len(users.Users) != 1 || users.Users[0]["max_concurrent"] != json.Number("3") {
+		t.Fatalf("concurrent limit was not preserved: %#v", projected)
+	}
+	if _, found := users.Users[0]["password"]; found {
+		t.Fatal("user password crossed the explicit projection")
+	}
+	if _, found := users.Users[0]["cookies"]; found {
+		t.Fatal("user Cookie crossed the explicit projection")
+	}
+}

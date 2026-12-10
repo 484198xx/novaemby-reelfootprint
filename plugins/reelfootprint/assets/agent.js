@@ -23,8 +23,19 @@ const operations = {
     title: "修改备注", fields: [account, field("remark", "新备注", "textarea", { required: false, hint: "留空可清除备注。" })],
     target: true, effect: "保存所填用户的备注。",
   },
+  "user-settings": {
+    title: "当前身份 · Cookie 与缓存路径", fields: [optional(cookies, "填写新的 115 Cookie。"), optional(field("cache_path", "缓存路径"), "填写 NextEmby 中的完整缓存路径。")],
+    identity: true, help: "此接口通过 NextEmby 当前认证身份定位账号。填写需要更新的项目。",
+    effect: "更新当前接入身份的个人中心设置。",
+  },
+  "user-edit": {
+    title: "当前身份 · 用户名与密码", fields: [field("username", "修改后的用户名"), optional(password, "填写后将修改登录密码。")],
+    identity: true, help: "用户名是当前认证账号修改后的名称。修改后，请同步用于接入的登录凭据。",
+    effect: "修改当前接入身份的用户名及已填写的密码。",
+  },
   "user-expiry": {
     title: "批量修改到期日", batch: { key: "users", fields: [account, expiry], target: "username" },
+    help: "此操作按当前接口示例提交用户名和到期日，并发上限只显示已有值。",
     effect: "按下列日期更新所选账号的到期日。",
   },
   "user-ban": {
@@ -147,6 +158,9 @@ function connection(configured, error = false, adminConfigured = false) {
   view.textContent = error ? "配置读取失败" : configured === null ? "正在读取配置" : configured
     ? (adminConfigured ? "管理员账号已配置" : "智能体接口已配置") : "尚未连接 NextEmby";
   byId("setupNotice").hidden = configured !== false;
+  byId("identityScope").textContent = adminConfigured
+    ? "当前通过插件配置中的管理员身份接入。此处操作交由 NextEmby 个人中心接口处理。"
+    : "当前通过智能体密钥接入。操作账号由 NextEmby 的认证上下文确定。";
   setOperations();
 }
 
@@ -210,10 +224,10 @@ function renderSessions(sessions) {
     const status = session.is_download ? "下载中" : session.is_hint_session || session.playback_hint_title ? "播放提示"
       : session.is_paused === true ? "已暂停" : session.is_paused === false ? "播放中" : "活跃";
     const route = [session.playback_mode === "omni" ? "NextFind 超维" : "", sessionSources[session.source_tag]].filter(Boolean).join(" · ");
-    const rates = [["码率", mbps(session.bitrate_mbps)], ["CDN 限速", mbps(session.allocated_limit_mbps)], ["速度", valueText(session.speed)]]
+    const rates = [["码率", mbps(session.bitrate_mbps) || "未上报"], ["CDN 限速", mbps(session.allocated_limit_mbps)], ["速度", valueText(session.speed) || "未上报"]]
       .filter(([, value]) => value).map(([label, value]) => `<div><dt>${label}</dt><dd>${escape(value)}</dd></div>`).join("");
-    return `<tr role="row"><td role="cell" data-label="观看用户 / 媒体"><span class="user-identity agent-user">${nextEmbyAvatar(userName, session.user_id, session.avatar_version)}<strong>${show(userName)}</strong></span><small>${show(media)}</small></td>
-      <td role="cell" data-label="设备 / 客户端">${show(session.device_name)}${client ? `<small>${escape(client)}</small>` : ""}</td>
+    return `<tr role="row"><td role="cell" data-label="观看用户 / 媒体"><span class="user-identity agent-user">${nextEmbyAvatar(userName, session.user_id, session.avatar_version)}<strong>${show(userName)}</strong></span><small class="agent-session-title" title="${escape(media)}">${show(media)}</small></td>
+      <td role="cell" data-label="设备 / 客户端">${show(session.device_name)}${client ? `<small class="agent-session-title" title="${escape(client)}">${escape(client)}</small>` : ""}</td>
       <td role="cell" data-label="播放地 / 线路">${show(session.location)}${route ? `<small>${escape(route)}</small>` : ""}</td>
       <td role="cell" data-label="网络信息">${rates ? `<dl class="agent-session-rates">${rates}</dl>` : "—"}</td>
       <td role="cell" data-label="状态 / 进度"><span class="agent-session-status"${status === "播放中" ? " data-playing" : ""}>${status}</span>${sessionProgress(session)}
@@ -230,6 +244,10 @@ function users() { return page.data["users-list"]?.users || []; }
 const accessState = user => user.is_banned ? "已封禁" : user.is_disabled ? "已停用" : user.is_expired ? "已到期" : user.is_banned === false ? "未封禁" : "";
 const userSearchQuery = () => byId("agentUserSearch").value.trim().toLocaleLowerCase("zh-CN");
 const matchesUser = (user, query) => !query || [user.username, user.remark].some(value => valueText(value).toLocaleLowerCase("zh-CN").includes(query));
+const matchesUserStatus = user => {
+  const key = { banned: "is_banned", disabled: "is_disabled", expired: "is_expired" }[byId("agentUserStatus").value];
+  return !key || user[key] === true;
+};
 let savedRemark;
 
 function renderUsers(data) {
@@ -241,15 +259,16 @@ function renderUsers(data) {
     for (const username of page.selectedUsers) if (!serverNames.has(username)) page.selectedUsers.delete(username);
   }
   note("usersPartial", partial ? `已加载 ${number.format(all.length)} / ${number.format(data.total)} 个账号，搜索范围限于已加载的账号。可刷新重试。` : "");
-  const shown = all.filter(user => matchesUser(user, query));
+  const shown = all.filter(user => matchesUser(user, query) && matchesUserStatus(user));
   const region = byId("agentUsers");
   const focused = region.contains(document.activeElement) ? document.activeElement : null;
-  region.innerHTML = shown.length ? table("users", "usersHeading", ["选择", "用户名", "备注", "到期日", "访问状态", "操作"], shown.map(user => {
+  region.innerHTML = shown.length ? table("users", "usersHeading", ["选择", "用户名", "备注", "到期日", "并发", "访问状态", "操作"], shown.map(user => {
     const name = valueText(user.username);
     const saved = savedRemark?.username === name && savedRemark.remark === (user.remark || "");
     return `<tr role="row"><td role="cell" class="agent-col-check"><label class="agent-check"><input type="checkbox" data-username="${escape(name)}" aria-label="选择 ${escape(name)}"${page.selectedUsers.has(name) ? " checked" : ""}></label></td>
       <td role="cell" data-label="用户名"><span class="user-identity agent-user">${nextEmbyAvatar(name, user.emby_id, user.avatar_version)}<strong>${show(name)}</strong></span></td><td role="cell" data-label="备注" class="agent-user-remark"><span>${show(user.remark)}</span>${saved ? '<small class="agent-remark-saved">已保存</small>' : ""}</td>
-      <td role="cell" data-label="到期日">${show(user.expiry_date)}</td><td role="cell" data-label="访问状态">${show(accessState(user))}</td>
+      <td role="cell" data-label="到期日">${show(user.expiry_date)}</td><td role="cell" data-label="并发">${user.max_concurrent === undefined ? "—" : `${show(user.max_concurrent)} 台`}</td>
+      <td role="cell" data-label="访问状态"><span class="agent-access"${user.is_banned || user.is_disabled || user.is_expired ? ' data-restricted' : ""}>${show(accessState(user))}</span></td>
       <td role="cell" class="agent-col-action"><div class="agent-user-actions">
         <button class="agent-text" type="button" data-operation="user-remark" data-username="${escape(name)}" aria-label="修改 ${escape(name)} 的备注">改备注</button>
         <button class="agent-text" type="button" data-user-detail="${escape(name)}" aria-label="查看 ${escape(name)} 的档案">查看档案</button>
@@ -266,7 +285,7 @@ function renderUsers(data) {
   selectionStatus(shown.length, all.length);
   const showReceipt = savedRemark?.query === query && !shown.some(user => user.username === savedRemark.username);
   byId("remarkSavedNotice").classList.toggle("sr-only", !showReceipt);
-  return shown.length ? "" : query ? "没有找到匹配的用户。" : "用户清单为空。";
+  return shown.length ? "" : query || byId("agentUserStatus").value ? "没有找到匹配的用户。" : "用户清单为空。";
 }
 
 function showRemarkSaved(username, remark) {
@@ -299,6 +318,7 @@ function userProfile(username) {
   const stats = user.stats;
   const pairs = rows => rows.filter(([, value]) => valueText(value)).map(([label, value]) => `<div><dt>${label}</dt><dd>${show(value)}</dd></div>`).join("");
   const details = pairs([["用户名", user.username], ["备注", user.remark], ["注册日期", user.add_date], ["到期日", user.expiry_date],
+    ["并发上限", user.max_concurrent === undefined ? "" : `${user.max_concurrent} 台`],
     ["用户模板", user.template], ["访问状态", accessState(user)], ["账号类型", user.is_temporary ? "临时账号" : ""], ["最近活动", stats?.last_active]]);
   const traffic = pairs([["近 24 小时", stats?.traf_1d_str], ["近 7 天", stats?.traf_7d_str], ["近 30 天", stats?.traf_30d_str]]);
   const totals = pairs([["近 24 小时记录数", stats?.count_24h], ["近 24 小时时长", stats?.dur_1d_str],
@@ -309,9 +329,15 @@ function userProfile(username) {
     ${traffic || trafficNotice ? `<h3 class="agent-profile-heading">账号流量</h3>
       ${traffic ? `<dl class="agent-profile">${traffic}</dl>` : ""}
       ${trafficNotice ? '<p class="agent-empty">暂时无法读取管理员流量统计。</p>' : ""}` : ""}
-    ${totals ? `<h3 class="agent-profile-heading">账号活动汇总</h3><dl class="agent-profile">${totals}</dl>` : ""}`;
+    ${totals ? `<h3 class="agent-profile-heading">账号活动汇总</h3><dl class="agent-profile">${totals}</dl>` : ""}
+    <div class="agent-profile-actions" role="group" aria-label="管理此账号">
+      <button class="action" type="button" data-operation="user-expiry" data-username="${escape(username)}">修改到期日</button>
+      <button class="action" type="button" data-operation="user-ban" data-username="${escape(username)}" data-banned="${user.is_banned === true}">${user.is_banned ? "解封账号" : "封禁账号"}</button>
+      <button class="agent-text agent-danger" type="button" data-operation="user-delete" data-username="${escape(username)}">删除账号</button>
+    </div>`;
   profile.showModal();
   hydrateUserAvatars(profile);
+  setOperations();
   byId("userDetailBody").scrollTop = 0;
 }
 
@@ -322,6 +348,10 @@ function selectionStatus(visible = byId("agentUsers").querySelectorAll("tbody tr
   byId("userSelection").textContent = `显示 ${visible} / ${total} 人`;
   byId("userSelectionBar").hidden = !selected;
   byId("userSelectionScope").textContent = selected ? `已选 ${selected} 人${hidden ? `，其中 ${hidden} 人不在当前筛选结果` : ""}` : "";
+  const selectVisible = byId("selectVisibleUsers");
+  selectVisible.disabled = !visible;
+  selectVisible.checked = visible > 0 && visibleSelected === visible;
+  selectVisible.indeterminate = visibleSelected > 0 && visibleSelected < visible;
 }
 
 function renderCache(cache) {
@@ -520,14 +550,16 @@ function openOperation(button) {
   const setting = button.dataset.setting;
   const operation = name === "system-settings" ? systemSettings[setting] : operations[name];
   if (!operation || !page.configured || page.writing || dialog.open) return;
-  const selected = Array.from(page.selectedUsers);
+  if (profile.open) profile.close();
+  const target = button.dataset.username;
+  const selected = target ? [target] : Array.from(page.selectedUsers);
   const remarkUser = name === "user-remark" && button.dataset.username
     ? users().find(user => user.username === button.dataset.username) : null;
   const session = name === "session-kill" && button.dataset.session
     ? page.data["active-sessions"]?.find(row => valueText(row.session_id) === button.dataset.session) : null;
   page.command = { name, operation, trigger: button, body: null, confirming: false };
   byId("operationTitle").textContent = operation.title;
-  note("operationHelp", operation.help || "");
+  note("operationHelp", operation.identity ? `${byId("identityScope").textContent} ${operation.help}` : operation.help || "");
   note("operationError", "");
   fields.replaceChildren();
   for (const definition of operation.fields || []) {
@@ -535,11 +567,12 @@ function openOperation(button) {
     const initial = remarkUser && definition.key === "username" ? remarkUser.username
       : remarkUser && definition.key === "remark" ? remarkUser.remark
       : definition.key === "session_id" ? button.dataset.session
+      : definition.key === "is_banned" && button.dataset.banned !== undefined ? button.dataset.banned !== "true"
       : !operation.target ? undefined
       : definition.key === "usernames" ? selected.join("\n")
       : definition.key === "username" && selected.length === 1 ? selected[0] : undefined;
     const field = fieldControl(definition, initial);
-    if (remarkUser && definition.key === "username") field.querySelector("input").readOnly = true;
+    if (target && definition.key === "username") field.querySelector("input").readOnly = true;
     fields.append(field);
   }
   if (operation.batch) fields.append(batchEditor(operation.batch, name === "user-expiry" ? selected : []));
@@ -600,6 +633,11 @@ function readOperation(operation) {
     return { body: { [batch.key]: body }, review };
   }
   const input = collect(fields, operation.fields || []);
+  if (page.command.name === "user-settings" && !Object.keys(input.body).length) throw new Error("请填写新的 Cookie 或缓存路径。");
+  if (page.command.name === "user-edit" && !Object.hasOwn(input.body, "password")) {
+    input.body.password = null;
+    input.review.push(["新密码", "不修改"]);
+  }
   if (operation.wrap) input.body = { [operation.wrap]: input.body };
   return input;
 }
@@ -724,12 +762,12 @@ function bind() {
       activate(tabs[next], true);
     };
   });
-  byId("agentMain").onclick = event => {
+  document.body.addEventListener("click", event => {
     const trigger = event.target.closest("[data-operation]");
     if (trigger) openOperation(trigger);
     const user = event.target.closest("[data-user-detail]");
     if (user) userProfile(user.dataset.userDetail);
-  };
+  });
   byId("closeUserDetail").onclick = () => profile.close();
   profile.addEventListener("close", () => {
     afterDialogExit(profile, () => byId("userDetailBody").replaceChildren());
@@ -745,6 +783,15 @@ function bind() {
     if (page.data["users-list"]) note("usersNotice", renderUsers(page.data["users-list"]));
   };
   byId("agentUserSearch").oninput = updateUsers;
+  byId("agentUserStatus").onchange = updateUsers;
+  byId("selectVisibleUsers").onchange = event => {
+    for (const box of byId("agentUsers").querySelectorAll("input[data-username]")) {
+      box.checked = event.target.checked;
+      if (box.checked) page.selectedUsers.add(box.dataset.username);
+      else page.selectedUsers.delete(box.dataset.username);
+    }
+    selectionStatus();
+  };
   byId("clearSelection").onclick = () => { page.selectedUsers.clear(); updateUsers(); byId("agentUserSearch").focus(); };
   form.onsubmit = submit;
   byId("closeOperation").onclick = () => { if (!page.writing) dialog.close(); };

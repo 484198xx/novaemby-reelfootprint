@@ -7,6 +7,7 @@
   <meta name="theme-color" content="#15181e">
   <title>观影足迹 · NovaEmby</title>
   <script src="./theme.js"></script>
+  <script src="./plugin-version.js" defer></script>
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body class="journal-page">
@@ -20,6 +21,8 @@
         <button id="accountTrafficTab" type="button" aria-pressed="false">账号流量</button>
       </nav>
       <div class="utilities">
+        <span id="pluginVersion" class="plugin-version" aria-label="当前插件版本">{{PLUGIN_VERSION}}</span>
+        <a id="pluginUpdate" class="plugin-update" href="https://github.com/484198xx/novaemby-reelfootprint/releases/latest" target="_blank" rel="noopener noreferrer" aria-live="polite" hidden></a>
         <a class="agent-entry" href="./nextemby" aria-label="NextEmby 管理"><span class="agent-entry-name">NextEmby </span>管理</a>
         <button id="refresh" type="button">刷新</button>
         <button id="theme" type="button">浅色</button>
@@ -86,9 +89,12 @@
           <div class="section-title">
             <h2 id="liveHeading" tabindex="-1">当前观看</h2>
             <p id="liveSummary" class="muted" role="status">正在读取播放状态…</p>
+            <button id="liveCollapse" class="live-collapse" type="button" aria-controls="liveContent" aria-expanded="true" hidden>收起</button>
           </div>
-          <div id="activeRows" class="live-list" hidden></div>
-          <button id="liveToggle" class="expand-live" type="button" aria-controls="liveSessions" aria-haspopup="dialog" hidden><span></span> <span aria-hidden="true">→</span></button>
+          <div id="liveContent">
+            <div id="activeRows" class="live-list" hidden></div>
+            <button id="liveToggle" class="expand-live" type="button" aria-controls="liveSessions" aria-haspopup="dialog" hidden><span></span> <span aria-hidden="true">→</span></button>
+          </div>
         </section>
         <section class="recent-panel" aria-labelledby="recentHeading">
           <div class="section-title"><h2 id="recentHeading">近期播放</h2><button id="more" type="button" class="inline-link">全部记录 <span aria-hidden="true">→</span></button></div>
@@ -124,6 +130,7 @@
           <button type="button" data-period="traf_30d" aria-pressed="false">近 30 天</button>
         </div>
         <label class="search traffic-search"><span class="sr-only">搜索账号</span><input id="trafficQuery" type="search" placeholder="搜索账号" maxlength="150"></label>
+        <label class="traffic-sort"><span class="sr-only">账号排序</span><select id="trafficSort"><option value="usage-desc">用量从高到低</option><option value="usage-asc">用量从低到高</option><option value="name">账号名称</option></select></label>
       </div>
       <p id="trafficReadNotice" class="traffic-read muted" role="status" hidden></p>
       <dl class="traffic-summary">
@@ -131,7 +138,7 @@
         <div><dt>有数据的账号</dt><dd id="trafficCoverage">—</dd></div>
       </dl>
       <table class="usage-list" aria-label="NextEmby 账号用量">
-        <thead><tr><th scope="col">账号</th><th scope="col" class="usage-comparison">用量对比</th><th scope="col" aria-sort="descending">用量从高到低</th></tr></thead>
+        <thead><tr><th scope="col">账号</th><th scope="col" class="usage-comparison">用量对比</th><th scope="col">用量</th></tr></thead>
         <tbody id="trafficRows"></tbody>
       </table>
       <p id="trafficEmptyList" class="traffic-empty-list muted" role="status" hidden></p>

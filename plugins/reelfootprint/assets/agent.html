@@ -7,6 +7,7 @@
   <meta name="theme-color" content="#15181e">
   <title>NextEmby 管理 · 观影足迹</title>
   <script src="./theme.js"></script>
+  <script src="./plugin-version.js" defer></script>
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./agent.css">
 </head>
@@ -19,6 +20,8 @@
         <a href="./?return=nextemby">观看记录</a><span aria-hidden="true">/</span><span aria-current="page">NextEmby</span>
       </nav>
       <div class="utilities">
+        <span id="pluginVersion" class="plugin-version" aria-label="当前插件版本">{{PLUGIN_VERSION}}</span>
+        <a id="pluginUpdate" class="plugin-update" href="https://github.com/484198xx/novaemby-reelfootprint/releases/latest" target="_blank" rel="noopener noreferrer" aria-live="polite" hidden></a>
         <button id="refresh" type="button">刷新</button>
         <button id="theme" type="button">浅色</button>
       </div>
@@ -42,7 +45,7 @@
       <section class="agent-section" id="sessionsSection" aria-labelledby="sessionsHeading">
         <div class="agent-section-head">
           <div><h2 id="sessionsHeading">活跃会话</h2><p id="sessionCount" class="muted"></p></div>
-          <div class="agent-session-tools"><time class="agent-updated" id="sessionsUpdated" hidden></time><button class="action" type="button" data-operation="session-kill">按会话 ID 踢出</button></div>
+          <div class="agent-session-tools"><span class="agent-updated">每 10 秒刷新</span><time class="agent-updated" id="sessionsUpdated" hidden></time><button class="action" type="button" data-operation="session-kill">按会话 ID 踢出</button></div>
         </div>
         <p id="sessionsRead" class="agent-read-notice" role="status">等待连接</p>
         <div id="agentSessions"></div>
@@ -64,6 +67,8 @@
         <p id="usersRead" class="agent-read-notice" role="status">等待连接</p>
         <div class="agent-list-controls">
           <label class="agent-search"><span class="sr-only">搜索账号或备注</span><input id="agentUserSearch" type="search" maxlength="150" placeholder="搜索账号或备注"></label>
+          <label class="agent-status-filter"><span class="sr-only">筛选用户状态</span><select id="agentUserStatus"><option value="">全部状态</option><option value="banned">已封禁</option><option value="disabled">已停用</option><option value="expired">已到期</option></select></label>
+          <label class="agent-select-visible"><input id="selectVisibleUsers" type="checkbox">选择当前结果</label>
           <p id="userSelection" class="muted" role="status"></p>
         </div>
         <p id="usersPartial" class="agent-read-notice" data-failed role="status" hidden></p>
@@ -85,7 +90,15 @@
           <button type="button" data-operation="user-approve"><span><strong>批量审批注册</strong><small>审批指定的注册申请</small></span><span aria-hidden="true">→</span></button>
           <button type="button" data-operation="user-ban"><span><strong>封禁或解封</strong><small>修改指定账号的访问权限</small></span><span aria-hidden="true">→</span></button>
         </div>
-        <p class="agent-settings-note">修改账号密码、115 Cookie 或缓存路径，请到 NextEmby 后台的对应账号里操作。</p>
+        <p class="agent-settings-note">在用户档案中可修改到期日、封禁或解封，以及删除该账号。</p>
+      </section>
+      <section class="agent-section" aria-labelledby="identityHeading">
+        <div class="agent-section-head"><h2 id="identityHeading">当前接入身份</h2></div>
+        <p id="identityScope" class="agent-settings-note">由 NextEmby 当前认证身份确定操作账号。</p>
+        <div class="agent-action-list">
+          <button type="button" data-operation="user-settings"><span><strong>Cookie 与缓存路径</strong><small>更新当前身份的个人中心设置</small></span><span aria-hidden="true">→</span></button>
+          <button type="button" data-operation="user-edit"><span><strong>用户名与密码</strong><small>修改当前身份的登录资料</small></span><span aria-hidden="true">→</span></button>
+        </div>
       </section>
     </section>
     <section id="storagePanel" role="tabpanel" aria-labelledby="storageTab" tabindex="0" hidden>

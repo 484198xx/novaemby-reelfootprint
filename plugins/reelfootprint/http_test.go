@@ -211,3 +211,12 @@ func TestPageSupportsCompatibilityPaths(t *testing.T) {
 		}
 	}
 }
+
+func TestPageEmbedsPluginVersionWithoutLeavingTemplateMarker(t *testing.T) {
+	response := serveHTML(routeRoot+"/", "", "index.html", "v0.2.26")
+	if response.Status != http.StatusOK ||
+		!strings.Contains(string(response.Body), `id="pluginVersion" class="plugin-version" aria-label="当前插件版本">v0.2.26</span>`) ||
+		strings.Contains(string(response.Body), "{{PLUGIN_VERSION}}") {
+		t.Fatalf("page did not embed the running plugin version: %s", response.Body)
+	}
+}

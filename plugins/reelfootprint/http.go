@@ -26,6 +26,7 @@ func (app *application) routes() map[string]sdk.HandlerFunc {
 		"GET " + routeRoot:                             servePage,
 		"GET " + routeRoot + "/":                       servePage,
 		"GET " + routeRoot + "/overview":               app.overview,
+		"GET " + routeRoot + "/update-check":           app.updateCheck,
 		"GET " + routeRoot + "/active":                 app.active,
 		"GET " + routeRoot + "/records":                app.records,
 		"GET " + routeRoot + "/records/{id}/traffic":   app.recordTraffic,
@@ -40,6 +41,7 @@ func (app *application) routes() map[string]sdk.HandlerFunc {
 		"app.js": "text/javascript; charset=utf-8", "theme.js": "text/javascript; charset=utf-8",
 		"styles.css": "text/css; charset=utf-8", "agent.js": "text/javascript; charset=utf-8",
 		"agent.css": "text/css; charset=utf-8", "identity.js": "text/javascript; charset=utf-8",
+		"plugin-version.js": "text/javascript; charset=utf-8",
 	} {
 		routes["GET "+routeRoot+"/"+name] = func(_ *sdk.Host, _ *sdk.Request) *sdk.Response {
 			content, err := assets.ReadFile("assets/" + name)
@@ -78,15 +80,26 @@ func requireAdmin(handler sdk.HandlerFunc) sdk.HandlerFunc {
 	}
 }
 
-func servePage(_ *sdk.Host, request *sdk.Request) *sdk.Response {
-	return serveHTML(request.OriginalPath, "", "index.html")
+func servePage(host *sdk.Host, request *sdk.Request) *sdk.Response {
+	return serveHTML(request.OriginalPath, "", "index.html", pluginVersion(host))
 }
 
-func serveAgentPage(_ *sdk.Host, request *sdk.Request) *sdk.Response {
-	return serveHTML(request.OriginalPath, "/nextemby", "agent.html")
+func serveAgentPage(host *sdk.Host, request *sdk.Request) *sdk.Response {
+	return serveHTML(request.OriginalPath, "/nextemby", "agent.html", pluginVersion(host))
 }
 
-func serveHTML(originalPath, suffix, name string) *sdk.Response {
+func pluginVersion(host *sdk.Host) string {
+	if host == nil {
+		return "版本未知"
+	}
+	version := strings.TrimSpace(host.Version())
+	if !validPluginVersion(version) {
+		return "版本未知"
+	}
+	return "v" + version
+}
+
+func serveHTML(originalPath, suffix, name, version string) *sdk.Response {
 	content, err := assets.ReadFile("assets/" + name)
 	if err != nil {
 		return failure(http.StatusInternalServerError, "找不到观影簿页面")
@@ -100,6 +113,7 @@ func serveHTML(originalPath, suffix, name string) *sdk.Response {
 	}
 	base = html.EscapeString(base + "/")
 	content = bytes.Replace(content, []byte("<head>"), []byte("<head><base href=\""+base+"\">"), 1)
+	content = bytes.ReplaceAll(content, []byte("{{PLUGIN_VERSION}}"), []byte(html.EscapeString(version)))
 	response := sdk.Bytes(http.StatusOK, "text/html; charset=utf-8", content)
 	response.Header.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'; form-action 'self'; base-uri 'self'; object-src 'none'")
 	return response

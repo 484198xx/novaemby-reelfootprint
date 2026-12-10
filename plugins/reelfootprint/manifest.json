@@ -1,7 +1,7 @@
 {
   "id": "viewing-journal",
   "name": "观影足迹",
-  "version": "0.2.23",
+  "version": "0.2.26",
   "protocol": 1,
   "minServerVersion": "0.17.7",
   "description": "查看 NovaEmby 播放时间线、实时会话和观看趋势，可连接 NextEmby 查看账号流量及管理服务。",
@@ -45,10 +45,12 @@
   "routes": [
     { "method": "GET", "path": "/viewing-journal", "auth": "admin" },
     { "method": "GET", "path": "/viewing-journal/", "auth": "admin" },
+    { "method": "GET", "path": "/viewing-journal/update-check", "auth": "admin" },
     { "method": "GET", "path": "/viewing-journal/app.js", "auth": "admin" },
     { "method": "GET", "path": "/viewing-journal/identity.js", "auth": "admin" },
     { "method": "GET", "path": "/viewing-journal/theme.js", "auth": "admin" },
     { "method": "GET", "path": "/viewing-journal/styles.css", "auth": "admin" },
+    { "method": "GET", "path": "/viewing-journal/plugin-version.js", "auth": "admin" },
     { "method": "GET", "path": "/viewing-journal/overview", "auth": "admin" },
     { "method": "GET", "path": "/viewing-journal/active", "auth": "admin" },
     { "method": "GET", "path": "/viewing-journal/records", "auth": "admin" },
