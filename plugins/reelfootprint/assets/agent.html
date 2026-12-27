@@ -20,8 +20,14 @@
         <a href="./?return=nextemby">观看记录</a><span aria-hidden="true">/</span><span aria-current="page">NextEmby</span>
       </nav>
       <div class="utilities">
-        <span id="pluginVersion" class="plugin-version" aria-label="当前插件版本">{{PLUGIN_VERSION}}</span>
-        <a id="pluginUpdate" class="plugin-update" href="https://github.com/484198xx/novaemby-reelfootprint/releases/latest" target="_blank" rel="noopener noreferrer" aria-live="polite" hidden></a>
+        <div class="plugin-updates">
+          <button type="button" id="pluginCheck" class="plugin-check" title="检查观影足迹插件更新">
+            <span id="pluginVersion" class="plugin-version" aria-label="当前插件版本">{{PLUGIN_VERSION}}</span>
+            <span id="pluginCheckLabel">检查更新</span>
+          </button>
+          <a id="pluginUpdate" class="plugin-update" target="_blank" rel="noopener noreferrer" hidden></a>
+          <span class="sr-only" id="pluginCheckStatus" role="status" aria-atomic="true"></span>
+        </div>
         <button id="refresh" type="button">刷新</button>
         <button id="theme" type="button">浅色</button>
       </div>

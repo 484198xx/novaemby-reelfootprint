@@ -270,31 +270,56 @@ function filmTraffic(record) {
   return `<span class="film-traffic film-traffic-missing" title="${escape(playbackTrafficText(record))}">${status}</span>`;
 }
 
-function filmRow(record, recent, live = false) {
-  const date = fmtDate(record.startedAt, "short");
-  const clock = fmtDate(record.startedAt, "clock");
-  const title = filmTitle(record);
+function overviewProgress(record) {
+  const percent = playbackPercent(record);
+  if (percent === null) return "";
+  return `<progress class="live-progress-track" max="100" value="${percent}" aria-hidden="true"></progress>
+    <span class="film-percent"><span class="sr-only">播放进度 </span>${percent}%</span>`;
+}
+
+function recentRow(record) {
+  const user = record.userName || record.userId || "未知用户";
+  const device = [record.device, record.client].filter(Boolean).join(" · ");
+  const kind = kinds[record.kind] || "视频";
+  const title = escape(filmTitle(record));
+  const city = escape(record.playbackCity);
+  const traffic = filmTraffic(record);
+  return `<button type="button" class="recent-row" data-record="${escape(record.id)}">
+    <time class="recent-start" datetime="${escape(record.startedAt)}"><span>${fmtDate(record.startedAt, "clock")}</span><small>${fmtDate(record.startedAt, "short")}</small></time>
+    ${artwork(record)}
+    <span class="recent-media"><strong title="${title}">${title}</strong><small>${kind}</small></span>
+    <span class="recent-viewer">
+      ${userAvatar(user, record.userId)}
+      <span class="viewer-name" title="${escape(user)}">${escape(user)}</span>
+      <small class="viewer-kind">· ${kind}</small>
+      ${device ? `<small class="viewer-device" title="${escape(device)}">${escape(device)}</small>` : ""}
+    </span>
+    <span class="recent-city" title="${city}">${city}</span>
+    <span class="recent-duration"><span class="sr-only">会话时长 </span>${duration(record.durationSeconds)}</span>
+    <span class="recent-traffic">${traffic}</span>
+    <span class="recent-state" data-state="${escape(record.state)}"><span class="film-status">${states[record.state] || "—"}</span>${overviewProgress(record)}</span>
+    <span class="row-chevron" aria-hidden="true"></span>
+  </button>`;
+}
+
+function filmRow(record, live = false) {
+  const title = escape(filmTitle(record));
   const userName = record.userName || record.userId || "未知用户";
   const meta = live
     ? [userName, record.device, record.client].filter(Boolean).join(" · ")
-    : [userName, kinds[record.kind] || "视频", !recent && record.device].filter(Boolean).join(" · ");
-  const metaMarkup = `<small class="user-identity film-user">${userAvatar(userName, record.userId)}<span>${escape(meta)}</span></small>`;
-  const liveNetwork = live ? liveNetworkMarkup(record) : "";
-  const city = record.playbackCity ? `<small class="film-city">${escape(record.playbackCity)}</small>` : "";
-  const percent = playbackPercent(record);
-  const percentage = percent === null ? "" : live || recent
-    ? `<span class="film-percent"><span class="sr-only">播放进度 </span>${percent}%</span>`
-    : `<small class="timeline-progress">${progressMarkup(record)}</small>`;
-  const elapsed = !recent && !live ? `<small>${duration(record.durationSeconds)}</small>` : "";
-  return `<button type="button" class="film-row" data-record="${escape(record.id)}">
-    ${artwork(record)}
-    <span class="film-info"><strong>${escape(title)}</strong>${metaMarkup}${city}${liveNetwork}</span>
-    <span class="film-facts">
-      ${live ? "" : `<span class="film-time"><time datetime="${escape(record.startedAt)}">${clock}</time>${recent ? `<small>${date}</small>` : ""}</span>`}
-      <span class="film-state"${live ? ` data-state="${escape(record.state)}"` : ""}><span class="film-status">${states[record.state] || "—"}</span>${live || recent ? percentage : elapsed + percentage + filmTraffic(record)}</span>
-    </span>
-    <span class="row-arrow" aria-hidden="true">→</span>
-  </button>`;
+    : [userName, kinds[record.kind] || "视频", record.device].filter(Boolean).join(" · ");
+  const metaMarkup = `<small class="user-identity film-user">${userAvatar(userName, record.userId)}<span title="${escape(meta)}">${escape(meta)}</span></small>`;
+  const city = record.playbackCity ? `<small class="film-city" title="${escape(record.playbackCity)}">${escape(record.playbackCity)}</small>` : "";
+  const progress = live ? overviewProgress(record) : progressMarkup(record);
+  const status = `<span class="film-status">${states[record.state] || "—"}</span>`;
+  const info = `<span class="film-info"><strong title="${title}">${title}</strong>${metaMarkup}${city}${live ? liveNetworkMarkup(record) : ""}</span>`;
+  const facts = live
+    ? `<span class="film-state" data-state="${escape(record.state)}">${status}${progress}<span class="row-chevron" aria-hidden="true"></span></span>`
+    : `<span class="film-facts">
+        <span class="film-time"><time datetime="${escape(record.startedAt)}">${fmtDate(record.startedAt, "clock")}</time></span>
+        <span class="film-state">${status}<small>${duration(record.durationSeconds)}</small>${progress ? `<small class="timeline-progress">${progress}</small>` : ""}${filmTraffic(record)}</span>
+      </span><span class="row-arrow" aria-hidden="true">→</span>`;
+  return `<button type="button" class="film-row" data-record="${escape(record.id)}">${artwork(record)}${info}${facts}</button>`;
 }
 
 function chartUnit(seconds) {
@@ -459,7 +484,7 @@ function chart(daily) {
 
 let shown = new Map();
 let liveShown = new Map(), liveRequest, liveUser, liveMarkup;
-const compactLive = matchMedia("(max-width: 760px)");
+const compactLive = matchMedia("(max-width: 980px)");
 const liveFilmInfo = new WeakMap();
 let liveDrawerMarkup = "", liveDrawerUsersMarkup = "";
 
@@ -481,9 +506,8 @@ function renderLiveList(rows = [...liveShown.values()]) {
   const hasMore = rows.length > limit;
   toggle.hidden = !hasMore;
   toggle.setAttribute("aria-label", `查看全部 ${rows.length} 个播放会话`);
-  if (hasMore) toggle.firstElementChild.textContent = `查看全部 ${rows.length} 个会话`;
   const visible = rows.slice(0, limit);
-  const markup = visible.map(row => filmRow(row, false, true)).join("");
+  const markup = visible.map(row => filmRow(row, true)).join("");
   if (markup === liveMarkup) return;
   liveMarkup = markup;
 
@@ -687,7 +711,7 @@ function renderOverview(data) {
   const recent = (data.recent || []).slice(0, matchMedia("(max-width: 580px)").matches ? 3 : 5);
   shown = new Map(recent.map(record => [record.id, record]));
   const list = byId("recent");
-  replaceArtList(list, recent.map(record => filmRow(record, true)).join("") || '<p class="no-recent">这段时间还没有历史播放记录。</p>');
+  replaceArtList(list, recent.map(recentRow).join("") || '<p class="no-recent">这段时间还没有历史播放记录。</p>');
   hydrate(list);
   const stat = data.stats;
   const seconds = stat.totalSeconds || 0;
@@ -710,7 +734,7 @@ function renderRecords(data) {
     const date = fmtDate(record.startedAt, "day");
     const heading = date === previous ? "" : `<h2 class="timeline-date">${date}</h2>`;
     previous = date;
-    return heading + filmRow(record, false);
+    return heading + filmRow(record);
   }).join(""));
   const filtered = Object.values(state.filters).some(Boolean);
   byId("noRecords").hidden = !!rows.length;

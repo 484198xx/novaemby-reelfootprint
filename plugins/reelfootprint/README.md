@@ -8,6 +8,7 @@
 - **播放时间线**　按用户、片名、类型、日期和播放状态筛选，查看会话详情和完成百分比。
 - **账号流量**　按账号查看 NextEmby 的近 24 小时和近 30 天流量汇总。连续追剧时，将该账号的稳定流量增量按各集播放时长与可用码率分配。账号增量无法结算时，可按本次播放的码率和时长换算。
 - **NextEmby 管理**　查看服务器资源、会话进度、缓存和账号。支持结束会话、修改备注、批量到期和账号管理，以及网盘检测、密码防护、浏览器访问限制、回源设置和服务维护。
+- **插件更新**　打开页面时自动检查观影足迹的 GitHub 发布页。点击顶部版本号旁的「检查更新」可立即重新查询。有新版时，点击新版本号查看更新记录和安装包。
 
 ## 安装与配置
 
@@ -17,6 +18,8 @@
 2. 从 NovaEmby 左侧插件菜单打开「观影足迹」。播放记录从插件启用后开始采集。
 3. 需要流量和管理功能时，在插件设置中填写 NovaEmby 可访问的 NextEmby 根地址、管理员用户名和密码。仅接入旧版智能体接口时可配置 Agent Key，可用功能取决于密钥的权限。
 
+检查更新由插件后端访问 GitHub 的公开发布接口。自动检查成功后缓存 30 分钟，失败后缓存 5 分钟，手动检查会跳过缓存。只提示有对应安装包的正式新版，不会自动安装。检查失败时仍可点击版本号重试。
+
 ## 数据与访问范围
 
 插件页面和接口仅对 NovaEmby 管理员开放。播放记录持久化在插件数据目录的 `viewings.json`。媒体信息通过 NovaEmby 的插件接口读取，封面和背景图可从对应媒体所在目录只读获取。配置 NextEmby 后，插件后端访问所填的服务地址，用于读取数据和转发管理员主动发起的操作。
@@ -25,8 +28,10 @@
 
 截图来自本地运行的页面，使用演示账号、会话和流量数据。
 
-| 观看概况 | 账号流量 |
+| 观看概况 | 播放时间线 |
 | --- | --- |
-| [![观看概况](screenshots/overview-desktop.png)](screenshots/overview-desktop.png) | [![账号流量](screenshots/account-traffic-desktop.png)](screenshots/account-traffic-desktop.png) |
+| [![观看概况](screenshots/overview-desktop.png)](screenshots/overview-desktop.png) | [![播放时间线](screenshots/timeline-desktop.png)](screenshots/timeline-desktop.png) |
+| **每日播放流量** | **账号流量** |
+| [![每日播放流量](screenshots/playback-traffic-desktop.png)](screenshots/playback-traffic-desktop.png) | [![账号流量](screenshots/account-traffic-desktop.png)](screenshots/account-traffic-desktop.png) |
 
-[手机端观看概况](screenshots/overview-mobile.png) · [每日播放流量](screenshots/playback-traffic-desktop.png) · [手机端 NextEmby 管理](screenshots/nextemby-mobile.png)
+[手机端观看概况](screenshots/overview-mobile.png) · [手机端 NextEmby 管理](screenshots/nextemby-mobile.png)

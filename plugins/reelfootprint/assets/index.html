@@ -21,8 +21,14 @@
         <button id="accountTrafficTab" type="button" aria-pressed="false">账号流量</button>
       </nav>
       <div class="utilities">
-        <span id="pluginVersion" class="plugin-version" aria-label="当前插件版本">{{PLUGIN_VERSION}}</span>
-        <a id="pluginUpdate" class="plugin-update" href="https://github.com/484198xx/novaemby-reelfootprint/releases/latest" target="_blank" rel="noopener noreferrer" aria-live="polite" hidden></a>
+        <div class="plugin-updates">
+          <button type="button" id="pluginCheck" class="plugin-check" title="检查观影足迹插件更新">
+            <span id="pluginVersion" class="plugin-version" aria-label="当前插件版本">{{PLUGIN_VERSION}}</span>
+            <span id="pluginCheckLabel">检查更新</span>
+          </button>
+          <a id="pluginUpdate" class="plugin-update" target="_blank" rel="noopener noreferrer" hidden></a>
+          <span class="sr-only" id="pluginCheckStatus" role="status" aria-atomic="true"></span>
+        </div>
         <a class="agent-entry" href="./nextemby" aria-label="NextEmby 管理"><span class="agent-entry-name">NextEmby </span>管理</a>
         <button id="refresh" type="button">刷新</button>
         <button id="theme" type="button">浅色</button>
@@ -31,7 +37,11 @@
   </header>
   <main class="frame" id="main" tabindex="-1">
     <div class="masthead">
-      <div><h1 id="pageTitle" tabindex="-1">观看记录</h1><p id="accountTrafficSource" class="traffic-source muted" hidden>数据来源 · NextEmby 账号汇总</p></div>
+      <div class="page-heading">
+        <h1 id="pageTitle" tabindex="-1">观看记录</h1>
+        <span class="muted" id="dateRange"></span>
+        <p id="accountTrafficSource" class="traffic-source muted" hidden>数据来源 · NextEmby 账号汇总</p>
+      </div>
       <div class="scope" id="journalScope">
         <label class="user-picker"><span class="sr-only">观看用户</span><select id="user"><option value="">全部用户</option></select></label>
         <div class="segments" id="range" role="group" aria-label="统计时间范围">
@@ -45,9 +55,9 @@
     <div id="loading" class="notice" role="status">正在读取观看记录…</div>
     <div id="error" class="notice error" role="alert" hidden><p id="errorText"></p><button id="retry" type="button" class="action">重试</button></div>
     <section id="overview" aria-label="观看概况" hidden>
-      <section class="report" aria-labelledby="statsHeading">
-        <div class="section-title"><h2 id="statsHeading">播放统计</h2><span class="muted" id="dateRange"></span></div>
-        <dl id="stats" class="stats"></dl>
+      <section class="report overview-report" aria-labelledby="statsHeading">
+        <h2 class="sr-only" id="statsHeading">播放统计</h2>
+        <dl id="stats" class="stats" aria-describedby="dateRange"></dl>
         <section class="trend" aria-labelledby="trendHeading">
           <div class="trend-heading">
             <div class="trend-metric">
@@ -84,23 +94,26 @@
           </div>
         </section>
       </section>
-      <div class="activity-panels">
-        <section class="live-panel" aria-labelledby="liveHeading">
-          <div class="section-title">
-            <h2 id="liveHeading" tabindex="-1">当前观看</h2>
-            <p id="liveSummary" class="muted" role="status">正在读取播放状态…</p>
-            <button id="liveCollapse" class="live-collapse" type="button" aria-controls="liveContent" aria-expanded="true" hidden>收起</button>
-          </div>
-          <div id="liveContent">
-            <div id="activeRows" class="live-list" hidden></div>
-            <button id="liveToggle" class="expand-live" type="button" aria-controls="liveSessions" aria-haspopup="dialog" hidden><span></span> <span aria-hidden="true">→</span></button>
-          </div>
-        </section>
-        <section class="recent-panel" aria-labelledby="recentHeading">
-          <div class="section-title"><h2 id="recentHeading">近期播放</h2><button id="more" type="button" class="inline-link">全部记录 <span aria-hidden="true">→</span></button></div>
-          <div id="recent" class="recent"></div>
-        </section>
-      </div>
+      <section class="report live-panel" aria-labelledby="liveHeading">
+        <div class="section-title">
+          <h2 id="liveHeading" tabindex="-1">当前观看</h2>
+          <p id="liveSummary" class="muted" role="status">正在读取播放状态…</p>
+          <button id="liveToggle" class="inline-link" type="button" aria-controls="liveSessions" aria-haspopup="dialog" hidden>查看全部 <span aria-hidden="true">→</span></button>
+          <button id="liveCollapse" class="live-collapse" type="button" aria-controls="liveContent" aria-expanded="true" hidden>收起</button>
+        </div>
+        <div id="liveContent">
+          <div id="activeRows" class="live-list" hidden></div>
+        </div>
+      </section>
+      <section class="report recent-panel" aria-labelledby="recentHeading">
+        <div class="section-title"><h2 id="recentHeading">近期播放</h2><button id="more" type="button" class="inline-link">全部记录 <span aria-hidden="true">→</span></button></div>
+        <div class="recent-head" aria-hidden="true">
+          <span class="recent-start">开始时间</span><span class="recent-media">观看内容</span>
+          <span class="recent-viewer">用户与设备</span><span class="recent-city">播放地</span>
+          <span class="recent-duration">会话时长</span><span class="recent-traffic">流量估算</span><span class="recent-state">播放进度</span>
+        </div>
+        <div id="recent" class="recent"></div>
+      </section>
     </section>
     <section id="records" aria-label="播放时间线" hidden>
       <div class="records-toolbar">

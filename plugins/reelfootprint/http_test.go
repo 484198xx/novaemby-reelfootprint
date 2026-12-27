@@ -213,10 +213,17 @@ func TestPageSupportsCompatibilityPaths(t *testing.T) {
 }
 
 func TestPageEmbedsPluginVersionWithoutLeavingTemplateMarker(t *testing.T) {
-	response := serveHTML(routeRoot+"/", "", "index.html", "v0.2.26")
-	if response.Status != http.StatusOK ||
-		!strings.Contains(string(response.Body), `id="pluginVersion" class="plugin-version" aria-label="当前插件版本">v0.2.26</span>`) ||
-		strings.Contains(string(response.Body), "{{PLUGIN_VERSION}}") {
-		t.Fatalf("page did not embed the running plugin version: %s", response.Body)
+	for _, page := range []struct{ file, suffix string }{{"index.html", ""}, {"agent.html", "/nextemby"}} {
+		response := serveHTML(routeRoot+page.suffix, page.suffix, page.file, "v0.2.26")
+		html := string(response.Body)
+		if response.Status != http.StatusOK || !strings.Contains(html, `id="pluginVersion" class="plugin-version" aria-label="当前插件版本">v0.2.26</span>`) ||
+			strings.Contains(html, "{{PLUGIN_VERSION}}") || !strings.Contains(html, `src="./plugin-version.js"`) {
+			t.Fatalf("%s did not embed the plugin version or update script", page.file)
+		}
+		for _, id := range []string{"pluginCheck", "pluginCheckLabel", "pluginCheckStatus", "pluginUpdate"} {
+			if strings.Count(html, `id="`+id+`"`) != 1 {
+				t.Errorf("%s needs one %s control", page.file, id)
+			}
+		}
 	}
 }

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -17,10 +16,11 @@ import (
 )
 
 const (
-	pluginReleaseAPI = "https://api.github.com/repos/484198xx/novaemby-reelfootprint/releases/latest"
-	pluginReleaseTag = "reelfootprint-v"
-	pluginCheckTTL   = 30 * time.Minute
-	pluginRetryTTL   = 5 * time.Minute
+	pluginReleaseAPI  = "https://api.github.com/repos/484198xx/novaemby-reelfootprint/releases/latest"
+	pluginReleaseBase = "https://github.com/484198xx/novaemby-reelfootprint/releases/tag/"
+	pluginReleaseTag  = "reelfootprint-v"
+	pluginCheckTTL    = 30 * time.Minute
+	pluginRetryTTL    = 5 * time.Minute
 )
 
 var pluginVersionPattern = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
@@ -32,6 +32,7 @@ type pluginRelease struct {
 
 type pluginReleaseChecker struct {
 	mu        sync.Mutex
+	checkedAt time.Time
 	expiresAt time.Time
 	release   pluginRelease
 	checked   bool
@@ -74,27 +75,35 @@ func comparePluginVersions(left, right string) int {
 	return 0
 }
 
-func (checker *pluginReleaseChecker) latest(ctx context.Context) (pluginRelease, bool) {
+func (checker *pluginReleaseChecker) latest(ctx context.Context, refresh bool) (pluginRelease, bool) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	started := time.Now()
 	checker.mu.Lock()
 	defer checker.mu.Unlock()
-	if time.Now().Before(checker.expiresAt) {
+	// A manual check bypasses both caches, but can share a lookup that
+	// completed while this request was waiting for the lock.
+	if (!refresh && time.Now().Before(checker.expiresAt)) || checker.checkedAt.After(started) {
 		return checker.release, checker.checked
 	}
+	if ctx.Err() != nil {
+		return pluginRelease{}, false
+	}
 	release, err := fetchPluginRelease(ctx, checker.client, checker.apiURL)
+	if ctx.Err() != nil {
+		return pluginRelease{}, false
+	}
+	checker.checkedAt = time.Now()
 	if err != nil {
-		if ctx.Err() == nil {
-			checker.release = pluginRelease{}
-			checker.checked = false
-			checker.expiresAt = time.Now().Add(pluginRetryTTL)
-		}
+		checker.release = pluginRelease{}
+		checker.checked = false
+		checker.expiresAt = checker.checkedAt.Add(pluginRetryTTL)
 		return pluginRelease{}, false
 	}
 	checker.release = release
 	checker.checked = true
-	checker.expiresAt = time.Now().Add(pluginCheckTTL)
+	checker.expiresAt = checker.checkedAt.Add(pluginCheckTTL)
 	return release, true
 }
 
@@ -111,6 +120,7 @@ func fetchPluginRelease(ctx context.Context, client *http.Client, endpoint strin
 	}
 	request.Header.Set("Accept", "application/vnd.github+json")
 	request.Header.Set("User-Agent", "NovaEmby-ReelFootprint")
+	request.Header.Set("Cache-Control", "no-cache")
 	response, err := client.Do(request)
 	if err != nil {
 		return pluginRelease{}, err
@@ -121,9 +131,11 @@ func fetchPluginRelease(ctx context.Context, client *http.Client, endpoint strin
 	}
 	const maxReleaseResponse = 64 << 10
 	var result struct {
-		TagName string `json:"tag_name"`
-		URL     string `json:"html_url"`
-		Assets  []struct {
+		TagName    string `json:"tag_name"`
+		URL        string `json:"html_url"`
+		Draft      bool   `json:"draft"`
+		Prerelease bool   `json:"prerelease"`
+		Assets     []struct {
 			Name string `json:"name"`
 		} `json:"assets"`
 	}
@@ -131,7 +143,7 @@ func fetchPluginRelease(ctx context.Context, client *http.Client, endpoint strin
 		return pluginRelease{}, errors.New("版本查询响应无效")
 	}
 	version := strings.TrimPrefix(result.TagName, pluginReleaseTag)
-	if version == result.TagName || !validPluginVersion(version) {
+	if result.Draft || result.Prerelease || version == result.TagName || !validPluginVersion(version) {
 		return pluginRelease{}, errors.New("最新发布版本号格式无效")
 	}
 	assetName := "reelfootprint-" + version + ".zip"
@@ -145,9 +157,7 @@ func fetchPluginRelease(ctx context.Context, client *http.Client, endpoint strin
 	if !assetAvailable {
 		return pluginRelease{}, errors.New("最新发布没有可安装的插件包")
 	}
-	releaseURL, err := url.Parse(result.URL)
-	if err != nil || releaseURL.Scheme != "https" || releaseURL.Host != "github.com" ||
-		!strings.HasPrefix(releaseURL.Path, "/484198xx/novaemby-reelfootprint/releases/tag/") {
+	if result.URL != pluginReleaseBase+result.TagName {
 		return pluginRelease{}, errors.New("最新发布地址无效")
 	}
 	return pluginRelease{version: version, url: result.URL}, nil
@@ -174,6 +184,6 @@ func (app *application) updateCheck(host *sdk.Host, request *sdk.Request) *sdk.R
 	if !validPluginVersion(current) {
 		return sdk.JSON(http.StatusOK, makePluginUpdateStatus(current, pluginRelease{}, false))
 	}
-	release, checked := app.release.latest(request.Context)
+	release, checked := app.release.latest(request.Context, request.Query.Get("refresh") == "1")
 	return sdk.JSON(http.StatusOK, makePluginUpdateStatus(current, release, checked))
 }

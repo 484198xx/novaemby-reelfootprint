@@ -69,6 +69,8 @@ func TestFetchPluginReleaseRejectsMissingPackageAndUntrustedURL(t *testing.T) {
 		`{"tag_name":"reelfootprint-v0.2.26","html_url":"https://github.com/484198xx/novaemby-reelfootprint/releases/tag/reelfootprint-v0.2.26","assets":[]}`,
 		`{"tag_name":"reelfootprint-v0.2.26","html_url":"https://example.com/releases/26","assets":[{"name":"reelfootprint-0.2.26.zip"}]}`,
 		`{"tag_name":"other-v0.2.26","html_url":"https://github.com/484198xx/novaemby-reelfootprint/releases/tag/other","assets":[{"name":"reelfootprint-0.2.26.zip"}]}`,
+		`{"tag_name":"reelfootprint-v0.2.26","html_url":"https://github.com/484198xx/novaemby-reelfootprint/releases/tag/reelfootprint-v0.2.25","assets":[{"name":"reelfootprint-0.2.26.zip"}]}`,
+		`{"prerelease":true,"tag_name":"reelfootprint-v0.2.26","html_url":"https://github.com/484198xx/novaemby-reelfootprint/releases/tag/reelfootprint-v0.2.26","assets":[{"name":"reelfootprint-0.2.26.zip"}]}`,
 	} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
@@ -92,13 +94,75 @@ func TestPluginReleaseCheckerCachesLatestRelease(t *testing.T) {
 	defer server.Close()
 	checker := pluginReleaseChecker{apiURL: server.URL, client: server.Client()}
 	for range 2 {
-		release, checked := checker.latest(context.Background())
+		release, checked := checker.latest(context.Background(), false)
 		if !checked || release.version != "0.2.26" {
 			t.Fatalf("release check failed: %#v, %v", release, checked)
 		}
 	}
 	if calls.Load() != 1 {
 		t.Fatalf("release check made %d requests, want 1", calls.Load())
+	}
+}
+
+func TestManualPluginCheckBypassesSuccessAndFailureCaches(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Cache-Control") != "no-cache" {
+			t.Error("release lookup did not request revalidation")
+		}
+		n := calls.Add(1)
+		if n == 2 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		version := "0.2.27"
+		if n == 3 {
+			version = "0.2.28"
+		}
+		tag := pluginReleaseTag + version
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"tag_name": tag, "html_url": pluginReleaseBase + tag,
+			"assets": []map[string]string{{"name": "reelfootprint-" + version + ".zip"}},
+		})
+	}))
+	defer server.Close()
+	checker := pluginReleaseChecker{apiURL: server.URL, client: server.Client()}
+	for _, step := range []struct {
+		refresh bool
+		want    string
+		calls   int32
+	}{
+		{false, "0.2.27", 1},
+		{true, "", 2},
+		{false, "", 2},
+		{true, "0.2.28", 3},
+		{false, "0.2.28", 3},
+	} {
+		got, ok := checker.latest(context.Background(), step.refresh)
+		if got.version != step.want || ok != (step.want != "") || calls.Load() != step.calls {
+			t.Fatalf("step %+v: got %+v, checked=%v, calls=%d", step, got, ok, calls.Load())
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, ok := checker.latest(ctx, true); ok {
+		t.Fatal("cancelled check should not report success")
+	}
+	if got, ok := checker.latest(context.Background(), false); !ok || got.version != "0.2.28" || calls.Load() != 3 {
+		t.Fatal("cancelled manual lookup discarded the previous release")
+	}
+}
+
+func TestUpdateCheckRemainsAdminOnly(t *testing.T) {
+	handle := (&application{}).routes()["GET "+routeRoot+"/update-check"]
+	for _, tc := range []struct {
+		user *sdk.User
+		want int
+	}{{nil, http.StatusUnauthorized}, {&sdk.User{}, http.StatusForbidden}, {&sdk.User{IsAdmin: true}, http.StatusOK}} {
+		resp := handle(nil, &sdk.Request{User: tc.user, Query: map[string][]string{"refresh": {"1"}}})
+		if resp.Status != tc.want || resp.Header.Get("Cache-Control") != "no-store" {
+			t.Errorf("update check status=%d, headers=%v", resp.Status, resp.Header)
+		}
 	}
 }
 
